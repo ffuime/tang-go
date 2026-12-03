@@ -168,7 +168,7 @@ struct KeyboardAccessoryBar<Chips: View>: View {
 struct BarChip: View {
     let text: String
     let selected: Bool
-    var tint: Color = .accentColor
+    var tint: Color = .appAccent
     let action: () -> Void
 
     var body: some View {
@@ -201,36 +201,74 @@ enum TokenPresets {
     }
 }
 
-/// 〔do〕などをチップ風に色付けして表示するテキスト
+/// 〔do〕などを角丸・点線枠・イタリックのチップにして文中に並べるテキスト
 struct TokenText: View {
     let text: String
-    var tint: Color = .accentColor
+    var tint: Color = .appAccent
+    var alignment: HorizontalAlignment = .leading
 
-    init(_ text: String, tint: Color = .accentColor) {
+    init(_ text: String, tint: Color = .appAccent, alignment: HorizontalAlignment = .leading) {
         self.text = text
         self.tint = tint
+        self.alignment = alignment
     }
 
-    var body: some View {
-        Text(Self.attributed(text, tint: tint))
+    private struct Piece: Identifiable {
+        let id: Int
+        let text: String
+        let isToken: Bool
     }
 
-    static func attributed(_ s: String, tint: Color) -> AttributedString {
-        var result = AttributedString()
-        for seg in Tokens.segments(s) {
+    /// 英語は単語ごと、日本語はまとまりごとに分けて折り返せるようにする
+    private var pieces: [Piece] {
+        var result: [Piece] = []
+        var n = 0
+        for seg in Tokens.segments(text) {
             if seg.isToken {
-                var a = AttributedString("\u{2009}\(seg.text)\u{2009}")
-                a.foregroundColor = tint
-                a.backgroundColor = tint.opacity(0.15)
-                if seg.text.allSatisfy(\.isASCII) {
-                    a.inlinePresentationIntent = .emphasized
-                }
-                result += a
+                result.append(Piece(id: n, text: seg.text, isToken: true)); n += 1
             } else {
-                result += AttributedString(seg.text)
+                for part in seg.text.split(separator: " ", omittingEmptySubsequences: true) {
+                    result.append(Piece(id: n, text: String(part), isToken: false)); n += 1
+                }
             }
         }
         return result
+    }
+
+    var body: some View {
+        if Tokens.contains(text) {
+            FlowLayout(spacing: 5, lineSpacing: 4, alignment: alignment) {
+                ForEach(pieces) { p in
+                    if p.isToken {
+                        TokenChip(text: p.text, tint: tint)
+                    } else {
+                        Text(p.text)
+                    }
+                }
+            }
+        } else {
+            Text(text)
+        }
+    }
+}
+
+/// 文中の語のチップ（従来の見た目）
+struct TokenChip: View {
+    let text: String
+    var tint: Color = .appAccent
+
+    var body: some View {
+        Text(text)
+            .italic(text.allSatisfy(\.isASCII))
+            .fontWeight(.semibold)
+            .foregroundStyle(tint)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 1)
+            .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(tint.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            )
     }
 }
 
@@ -238,14 +276,17 @@ struct TokenText: View {
 
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
+    var lineSpacing: CGFloat? = nil
     var alignment: HorizontalAlignment = .center
+
+    private var rowGap: CGFloat { lineSpacing ?? spacing }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
         let rows = arrange(subviews: subviews, maxWidth: maxWidth)
-        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(rows.count - 1, 0))
+        let height = rows.reduce(0) { $0 + $1.height } + rowGap * CGFloat(max(rows.count - 1, 0))
         let width = rows.map(\.width).max() ?? 0
-        return CGSize(width: proposal.width ?? width, height: height)
+        return CGSize(width: proposal.width.map { min($0, width) } ?? width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -258,17 +299,18 @@ struct FlowLayout: Layout {
             case .trailing: x = bounds.maxX - row.width
             default: x = bounds.minX + (bounds.width - row.width) / 2
             }
-            for i in row.indices {
-                let size = subviews[i].sizeThatFits(.unspecified)
+            for (k, i) in row.indices.enumerated() {
+                let size = row.sizes[k]
                 subviews[i].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
-            y += row.height + spacing
+            y += row.height + rowGap
         }
     }
 
     private struct Row {
         var indices: [Int] = []
+        var sizes: [CGSize] = []
         var width: CGFloat = 0
         var height: CGFloat = 0
     }
@@ -277,7 +319,11 @@ struct FlowLayout: Layout {
         var rows: [Row] = []
         var current = Row()
         for i in subviews.indices {
-            let size = subviews[i].sizeThatFits(.unspecified)
+            var size = subviews[i].sizeThatFits(.unspecified)
+            if size.width > maxWidth {
+                // 1つで幅を超えるものは折り返して収める
+                size = subviews[i].sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+            }
             let needed = current.indices.isEmpty ? size.width : current.width + spacing + size.width
             if needed > maxWidth && !current.indices.isEmpty {
                 rows.append(current)
@@ -286,6 +332,7 @@ struct FlowLayout: Layout {
             current.width = current.indices.isEmpty ? size.width : current.width + spacing + size.width
             current.height = max(current.height, size.height)
             current.indices.append(i)
+            current.sizes.append(size)
         }
         if !current.indices.isEmpty { rows.append(current) }
         return rows
@@ -307,5 +354,76 @@ struct ProgressRing: View {
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
+    }
+}
+
+// MARK: - Apple Music のようなカードの拡大遷移（iOS 18 以上）
+
+struct ZoomSource<ID: Hashable>: ViewModifier {
+    let id: ID
+    let ns: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.matchedTransitionSource(id: id, in: ns) { source in
+                source.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+        } else {
+            content
+        }
+    }
+}
+
+struct ZoomDestination<ID: Hashable>: ViewModifier {
+    let id: ID
+    let ns: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.navigationTransition(.zoom(sourceID: id, in: ns))
+        } else {
+            content
+        }
+    }
+}
+
+// MARK: - 1日の目標リング
+
+struct GoalRing: View {
+    let done: Int
+    let goal: Int
+
+    private var progress: Double { Double(done) / Double(max(goal, 1)) }
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(.white.opacity(0.25), lineWidth: 9)
+            Circle()
+                .trim(from: 0, to: min(progress, 1))
+                .stroke(.white, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.spring(response: 0.6, dampingFraction: 0.8), value: progress)
+            if progress > 1 {
+                // 2周目
+                Circle()
+                    .trim(from: 0, to: min(progress - 1, 1))
+                    .stroke(Color.yellow, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            VStack(spacing: 0) {
+                if done >= goal {
+                    Image(systemName: "checkmark")
+                        .font(.headline.weight(.heavy))
+                } else {
+                    Text("\(done)")
+                        .font(.system(.headline, design: .rounded).weight(.heavy).monospacedDigit())
+                }
+                Text("/\(goal)問")
+                    .font(.system(size: 10, weight: .semibold))
+                    .opacity(0.85)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("今日の目標 \(goal)問のうち \(done)問")
     }
 }

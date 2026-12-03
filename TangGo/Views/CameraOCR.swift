@@ -110,7 +110,7 @@ struct OCRSelectView: View {
                                 HStack(spacing: 12) {
                                     Image(systemName: selected.contains(i) ? "checkmark.circle.fill" : "circle")
                                         .font(.title3)
-                                        .foregroundStyle(selected.contains(i) ? Color.accentColor : Color.secondary)
+                                        .foregroundStyle(selected.contains(i) ? Color.appAccent : Color.secondary)
                                     Text(line)
                                         .foregroundStyle(.primary)
                                         .multilineTextAlignment(.leading)
@@ -184,7 +184,7 @@ struct DictionaryButton: View {
         } label: {
             Image(systemName: "book.fill")
                 .font(.headline)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.appAccent)
                 .frame(width: size, height: size)
                 .glassCircle()
         }

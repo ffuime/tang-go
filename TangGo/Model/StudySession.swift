@@ -145,6 +145,91 @@ final class StudySession {
 
     private var skipCount: [UUID: Int] = [:]
 
+    // MARK: 1問戻す
+
+    private struct WordState {
+        let level: Int
+        let studied: Bool
+        let firstStudiedAt: Date?
+        let nextDue: Date
+        let lastReviewed: Date?
+        let correctCount: Int
+        let wrongCount: Int
+        let hesitantCount: Int
+        let nearMissCount: Int
+
+        init(_ w: Word) {
+            level = w.level; studied = w.studied; firstStudiedAt = w.firstStudiedAt
+            nextDue = w.nextDue; lastReviewed = w.lastReviewed
+            correctCount = w.correctCount; wrongCount = w.wrongCount
+            hesitantCount = w.hesitantCount; nearMissCount = w.nearMissCount
+        }
+
+        func restore(_ w: Word) {
+            w.level = level; w.studied = studied; w.firstStudiedAt = firstStudiedAt
+            w.nextDue = nextDue; w.lastReviewed = lastReviewed
+            w.correctCount = correctCount; w.wrongCount = wrongCount
+            w.hesitantCount = hesitantCount; w.nearMissCount = nearMissCount
+        }
+    }
+
+    private struct Snapshot {
+        let queue: [Word]
+        let index: Int
+        let results: [AnswerRecord]
+        let answeredIDs: Set<UUID>
+        let requeueCount: [UUID: Int]
+        let skipCount: [UUID: Int]
+        let word: Word?
+        let wordState: WordState?
+        let statCorrect: Bool?
+    }
+
+    private var history: [Snapshot] = []
+    var canUndo: Bool { !history.isEmpty && !isFinished }
+
+    private func pushSnapshot(word: Word?, statCorrect: Bool?) {
+        history.append(Snapshot(
+            queue: queue, index: index, results: results, answeredIDs: answeredIDs,
+            requeueCount: requeueCount, skipCount: skipCount,
+            word: word, wordState: word.map(WordState.init), statCorrect: statCorrect
+        ))
+        if history.count > 50 { history.removeFirst() }
+    }
+
+    /// 直前の答えを取り消して1問戻る
+    func undo() {
+        guard let s = history.popLast() else { return }
+        queue = s.queue
+        index = s.index
+        results = s.results
+        answeredIDs = s.answeredIDs
+        requeueCount = s.requeueCount
+        skipCount = s.skipCount
+        if let w = s.word, let st = s.wordState { st.restore(w) }
+        if let c = s.statCorrect { StudyStats.unrecord(correct: c) }
+        showToast("1問戻しました")
+    }
+
+    // MARK: ○×の演出
+
+    struct Mark: Equatable {
+        let id = UUID()
+        let correct: Bool
+        let visible: Bool
+    }
+
+    var mark: Mark?
+
+    /// 正解・不正解の ○× と振動
+    func showMark(_ correct: Bool, visible: Bool = true) {
+        let m = Mark(correct: correct, visible: visible)
+        mark = m
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { [weak self] in
+            if self?.mark == m { self?.mark = nil }
+        }
+    }
+
     init(words: [Word], mode: StudyMode, direction: Direction, pool: [Word]) {
         self.mode = mode
         self.direction = mode.supportsDirection ? direction : .jaToEn
@@ -170,10 +255,14 @@ final class StudySession {
     func answer(_ grade: Grade, nearMiss: Bool = false, hesitated: Bool = false, requeue: Bool? = nil) {
         guard let w = current else { return }
 
-        if !answeredIDs.contains(w.uid) {
+        let first = !answeredIDs.contains(w.uid)
+        pushSnapshot(word: first ? w : nil, statCorrect: first ? (grade == .know) : nil)
+
+        if first {
             answeredIDs.insert(w.uid)
             Streak.markToday()
             StudyStats.record(correct: grade == .know)
+            checkGoal()
             SRS.apply(grade, to: w)
             if nearMiss { w.nearMissCount += 1 }
             results.append(AnswerRecord(word: w, grade: grade, nearMiss: nearMiss, hesitated: hesitated))
@@ -209,11 +298,20 @@ final class StudySession {
     /// 記録せずに後回し（1回だけ最後に回す）
     func skip() {
         guard let w = current else { return }
+        pushSnapshot(word: nil, statCorrect: nil)
         if skipCount[w.uid, default: 0] < 1 {
             skipCount[w.uid] = 1
             queue.append(w)
         }
         index += 1
+    }
+
+    private func checkGoal() {
+        let goal = UserDefaults.standard.object(forKey: Pref.dailyGoal) as? Int ?? 30
+        let today = StudyStats.load()[StudyStats.dayKey(Date())]?.answered ?? 0
+        if goal > 0 && today == goal {
+            showToast("今日の目標 \(goal)問 達成！")
+        }
     }
 
     func showToast(_ text: String) {

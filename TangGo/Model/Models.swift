@@ -10,6 +10,12 @@ final class Deck {
     var testDate: Date?
     /// フォルダの色（Palette の番号）
     var colorIndex: Int = 0
+    /// フォルダのアイコン（SF Symbols の名前）
+    var iconName: String = "folder.fill"
+    /// ピン留め・アーカイブ・並び順
+    var pinned: Bool = false
+    var archived: Bool = false
+    var sortIndex: Double = 0
     @Relationship(deleteRule: .cascade, inverse: \Word.deck)
     var words: [Word] = []
 
@@ -36,6 +42,10 @@ final class Word {
 
     /// 苦手マーク
     var flagged: Bool = false
+    /// 覚えたので出題しない
+    var suspended: Bool = false
+    /// 関連語（"種類|UUID" の形）
+    var relations: [String] = []
 
     // MARK: 学習状況
     /// 0〜5。3以上で「覚えた」
@@ -67,7 +77,7 @@ final class Word {
         self.deck = deck
     }
 
-    var isMastered: Bool { level >= SRS.masteredLevel }
+    var isMastered: Bool { suspended || level >= SRS.masteredLevel }
 
     var attempts: Int { correctCount + wrongCount }
 

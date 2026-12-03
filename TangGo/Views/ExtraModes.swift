@@ -83,6 +83,7 @@ struct ClozeQuestion: View {
                         HStack(spacing: 10) {
                             Button {
                                 withAnimation { outcome = .wrong(confusedWith: nil) }
+                                session.showMark(false, visible: false)
                             } label: {
                                 Text("わからない").frame(maxWidth: .infinity).padding(.vertical, 6)
                             }
@@ -150,6 +151,7 @@ struct ClozeQuestion: View {
                 outcome = .wrong(confusedWith: other)
             }
         }
+        if case .correct? = outcome { session.showMark(true) } else { session.showMark(false) }
         if case .correct(let slow)? = outcome {
             if autoSpeak { Speaker.shared.speak(word.example) }
             DispatchQueue.main.asyncAfter(deadline: .now() + (slow ? 1.2 : 0.9)) {
@@ -276,7 +278,7 @@ struct MatchGameView: View {
         return Button {
             tap(t)
         } label: {
-            TokenText(t.text, tint: tint)
+            TokenText(t.text, tint: tint, alignment: .center)
                 .font(t.isEnglish ? .system(.headline, design: .rounded) : .subheadline.weight(.medium))
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.6)

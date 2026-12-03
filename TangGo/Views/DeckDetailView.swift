@@ -36,12 +36,14 @@ struct DeckDetailView: View {
         case missed = "間違えたことがある"
         case stale = "しばらく見ていない"
         case unseen = "未学習"
+        case suspended = "覚えたにした"
         var id: String { rawValue }
     }
 
     @State private var search = ""
     @State private var sortKey: SortKey = .added
     @State private var filter: Filter = .all
+    @State private var posFilter = ""
     @State private var editingWord: Word?
     @State private var showAdd = false
     @State private var bulkMode: BulkStart?
@@ -70,7 +72,8 @@ struct DeckDetailView: View {
     private var color: Color { Palette.color(deck.colorIndex) }
     private var plan: DailyPlan { DailyPlan.make(for: deck, defaultNewPerDay: newPerDay) }
     private var isEditing: Bool { editMode.isEditing }
-    private var canReorder: Bool { sortKey == .added && filter == .all && search.isEmpty }
+    private var canReorder: Bool { sortKey == .added && filter == .all && posFilter.isEmpty && search.isEmpty }
+    private var isFiltered: Bool { filter != .all || !posFilter.isEmpty || !search.isEmpty }
 
     /// 登録順（学習の「上から下」もこの順）
     private var orderedWords: [Word] {
@@ -86,6 +89,10 @@ struct DeckDetailView: View {
         case .missed: list = list.filter { $0.wrongCount > 0 || $0.nearMissCount > 0 }
         case .stale: list = list.filter(StaleWords.isStale)
         case .unseen: list = list.filter { !$0.studied }
+        case .suspended: list = list.filter(\.suspended)
+        }
+        if !posFilter.isEmpty {
+            list = list.filter { $0.partOfSpeech == posFilter }
         }
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
         if !q.isEmpty {
@@ -176,6 +183,12 @@ struct DeckDetailView: View {
                                     Label(w.flagged ? "苦手解除" : "苦手", systemImage: w.flagged ? "flag.slash.fill" : "flag.fill")
                                 }
                                 .tint(.orange)
+                                Button {
+                                    withAnimation { w.suspended.toggle() }
+                                } label: {
+                                    Label(w.suspended ? "出題に戻す" : "覚えた", systemImage: w.suspended ? "arrow.uturn.backward.circle.fill" : "checkmark.seal.fill")
+                                }
+                                .tint(.teal)
                                 if redSheet != .off {
                                     Button {
                                         editingWord = w
@@ -291,6 +304,11 @@ struct DeckDetailView: View {
                     for w in selectedWords { w.flagged = !all }
                 } label: { Image(systemName: "flag.fill") }
                     .accessibilityLabel("苦手マーク")
+                Button {
+                    let all = selectedWords.allSatisfy(\.suspended)
+                    for w in selectedWords { w.suspended = !all }
+                } label: { Image(systemName: "checkmark.seal.fill") }
+                    .accessibilityLabel("覚えた（出題しない）")
                 Spacer()
                 Button(role: .destructive) {
                     confirmDeleteSelected = true
@@ -304,40 +322,43 @@ struct DeckDetailView: View {
                     Picker("絞り込み", selection: $filter) {
                         ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
                     }
+                    Picker("品詞", selection: $posFilter) {
+                        Text("品詞：すべて").tag("")
+                        ForEach(WordEditView.posOptions, id: \.self) { Text("品詞：\($0)").tag($0) }
+                    }
                     Picker("並べ替え", selection: $sortKey) {
                         ForEach(SortKey.allCases) { Text($0.rawValue).tag($0) }
                     }
                 } label: {
-                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                        .symbolRenderingMode(filter == .all && sortKey == .added ? .monochrome : .hierarchical)
+                    Image(systemName: filter == .all && posFilter.isEmpty && sortKey == .added ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 }
                 .accessibilityLabel("絞り込み・並べ替え")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Section {
-                        Button { bulkMode = BulkStart() } label: { Label("まとめ登録", systemImage: "list.bullet.clipboard.fill") }
-                        Button { bulkMode = BulkStart(source: .camera) } label: { Label("カメラで登録", systemImage: "camera.fill") }
-                        Button { bulkMode = BulkStart(source: .photos) } label: { Label("写真から登録", systemImage: "photo.fill") }
+                        Button { bulkMode = BulkStart() } label: { Label("まとめ登録", systemImage: "list.bullet.clipboard") }
+                        Button { bulkMode = BulkStart(source: .camera) } label: { Label("カメラで登録", systemImage: "camera") }
+                        Button { bulkMode = BulkStart(source: .photos) } label: { Label("写真から登録", systemImage: "photo") }
                     }
                     Section {
                         Button {
                             editMode = .active
-                        } label: { Label("選択して移動・コピー", systemImage: "checkmark.circle.fill") }
+                        } label: { Label("選択して移動・コピー", systemImage: "checkmark.circle") }
                         .disabled(deck.words.isEmpty)
                     }
                     Section {
                         ShareLink(item: CSVFile(name: deck.name, text: CSV.export(orderedWords)), preview: SharePreview("\(deck.name).csv")) {
-                            Label("CSVで書き出す", systemImage: "square.and.arrow.up.fill")
+                            Label("CSVで書き出す", systemImage: "square.and.arrow.up")
                         }
                         .disabled(deck.words.isEmpty)
-                        Button { showImporter = true } label: { Label("CSVを読み込む", systemImage: "square.and.arrow.down.fill") }
+                        Button { showImporter = true } label: { Label("CSVを読み込む", systemImage: "square.and.arrow.down") }
                     }
                     Section {
                         Button { showEditDeck = true } label: { Label("フォルダの設定", systemImage: "slider.horizontal.3") }
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle.fill")
+                    Image(systemName: "ellipsis.circle")
                 }
                 .accessibilityLabel("その他")
             }
@@ -351,6 +372,9 @@ struct DeckDetailView: View {
             Text("\(shownWords.count)語")
             if filter != .all {
                 Text("・\(filter.rawValue)")
+            }
+            if !posFilter.isEmpty {
+                Text("・\(posFilter)")
             }
             Spacer()
             if !isEditing {
@@ -501,7 +525,7 @@ struct DeckDetailView: View {
     }
 
     private var studySources: [StudySource] {
-        let extra = (!search.isEmpty || filter != .all) ? StudySource(name: "いま表示中の単語", words: shownWords) : nil
+        let extra = isFiltered ? StudySource(name: "いま表示中の単語", words: shownWords) : nil
         return StudySources.make(for: deck, newPerDay: newPerDay, extra: extra)
     }
 }
@@ -539,7 +563,7 @@ struct WordRow: View {
     let word: Word
     var redSheet: RedSheet = .off
     var revealed = false
-    var accent: Color = .accentColor
+    var accent: Color = .appAccent
 
     var body: some View {
         HStack(spacing: 12) {
@@ -565,13 +589,19 @@ struct WordRow: View {
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 6) {
-                if word.flagged {
-                    Image(systemName: "flag.fill").font(.caption).foregroundStyle(.orange)
+                HStack(spacing: 4) {
+                    if word.suspended {
+                        Image(systemName: "checkmark.seal.fill").font(.caption).foregroundStyle(.teal)
+                    }
+                    if word.flagged {
+                        Image(systemName: "flag.fill").font(.caption).foregroundStyle(.orange)
+                    }
                 }
                 LevelDots(level: word.level, studied: word.studied)
             }
         }
         .padding(.vertical, 3)
+        .opacity(word.suspended ? 0.55 : 1)
     }
 }
 
@@ -600,7 +630,7 @@ struct LevelDots: View {
         HStack(spacing: 3) {
             ForEach(0..<5, id: \.self) { i in
                 Capsule()
-                    .fill(i < level ? (level >= SRS.masteredLevel ? Color.green : Color.accentColor) : Color(.tertiarySystemFill))
+                    .fill(i < level ? (level >= SRS.masteredLevel ? Color.green : Color.appAccent) : Color(.tertiarySystemFill))
                     .frame(width: 8, height: 4)
             }
         }

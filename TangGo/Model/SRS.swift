@@ -85,18 +85,20 @@ struct DailyPlan {
     var count: Int { due.count + new.count }
 
     static func make(for deck: Deck, defaultNewPerDay: Int, now: Date = Date()) -> DailyPlan {
+        // アーカイブしたフォルダと「覚えた」にした単語は出さない
+        let active = deck.archived ? [] : deck.words.filter { !$0.suspended }
         let end = SRS.endOfToday(now)
         let today = SRS.startOfDay(now)
 
-        let due = deck.words
+        let due = active
             .filter { $0.studied && $0.nextDue < end }
             .sorted { $0.nextDue < $1.nextDue }
 
-        let unseen = deck.words
+        let unseen = active
             .filter { !$0.studied }
             .sorted { $0.createdAt < $1.createdAt }
 
-        let introducedToday = deck.words.filter {
+        let introducedToday = active.filter {
             guard let f = $0.firstStudiedAt else { return false }
             return f >= today
         }.count

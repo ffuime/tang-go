@@ -19,7 +19,9 @@ struct StudySetupRequest: Identifiable {
 /// フォルダから出題範囲の候補を作る
 enum StudySources {
     static func make(for deck: Deck, newPerDay: Int, extra: StudySource? = nil) -> [StudySource] {
-        let all = deck.words.sorted { $0.createdAt < $1.createdAt }
+        let sorted = deck.words.sorted { $0.createdAt < $1.createdAt }
+        let all = sorted.filter { !$0.suspended }
+        let suspended = sorted.filter(\.suspended)
         let plan = DailyPlan.make(for: deck, defaultNewPerDay: newPerDay)
         var list: [StudySource] = [StudySource(name: "すべて", words: all)]
         if plan.count > 0 { list.append(StudySource(name: "今日の分", words: plan.words)) }
@@ -33,6 +35,7 @@ enum StudySources {
         if !missed.isEmpty { list.append(StudySource(name: "間違えた・迷った", words: missed)) }
         let stale = all.filter(StaleWords.isStale).sorted { ($0.lastReviewed ?? .distantPast) < ($1.lastReviewed ?? .distantPast) }
         if !stale.isEmpty { list.append(StudySource(name: "しばらく見ていない", words: stale)) }
+        if !suspended.isEmpty { list.append(StudySource(name: "覚えたにした単語", words: suspended)) }
         if let extra { list.append(extra) }
         return list
     }
@@ -226,7 +229,7 @@ struct StudySetupView: View {
                 LazyHStack(spacing: 14) {
                     ForEach(StudyMode.allCases) { m in
                         ModeCard(mode: m, selected: m == mode)
-                            .containerRelativeFrame(.horizontal) { w, _ in w * 0.72 }
+                            .containerRelativeFrame(.horizontal)
                             .id(m.rawValue)
                             .onTapGesture {
                                 withAnimation(.snappy) { pagedMode = m.rawValue }
@@ -240,7 +243,7 @@ struct StudySetupView: View {
                 }
                 .scrollTargetLayout()
             }
-            .contentMargins(.horizontal, 50, for: .scrollContent)
+            .safeAreaPadding(.horizontal, 56)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $pagedMode, anchor: .center)
             .frame(height: 200)

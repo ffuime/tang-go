@@ -126,6 +126,8 @@ struct DeckEditView: View {
     @Environment(\.modelContext) private var context
     @State private var name = ""
     @State private var colorIndex = Int.random(in: 0..<Palette.colors.count)
+    @State private var iconName = "folder.fill"
+    @State private var showSymbols = false
     @State private var hasTestDate = false
     @State private var testDate = Calendar.current.date(byAdding: .day, value: 14, to: Date()) ?? Date()
     @FocusState private var nameFocused: Bool
@@ -137,11 +139,24 @@ struct DeckEditView: View {
             Form {
                 Section {
                     HStack(spacing: 14) {
-                        Image(systemName: "folder.fill")
-                            .font(.title2)
-                            .foregroundStyle(.white)
-                            .frame(width: 50, height: 50)
-                            .background(Palette.color(colorIndex).gradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        Button {
+                            showSymbols = true
+                        } label: {
+                            Image(systemName: iconName)
+                                .font(.title2)
+                                .foregroundStyle(.white)
+                                .frame(width: 50, height: 50)
+                                .background(Palette.color(colorIndex).gradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(alignment: .bottomTrailing) {
+                                    Image(systemName: "pencil.circle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.white, Palette.color(colorIndex))
+                                        .background(Circle().fill(.white).padding(1))
+                                        .offset(x: 4, y: 4)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("アイコンを選ぶ")
                         TextField("フォルダ名（例：Lesson 3）", text: $name)
                             .font(.title3.weight(.semibold))
                             .focused($nameFocused)
@@ -193,6 +208,9 @@ struct DeckEditView: View {
                     Text("テスト日を入れると、残りの日数から1日に覚える単語の数を自動で決めます。前日は総復習の日になります。")
                 }
             }
+            .sheet(isPresented: $showSymbols) {
+                SymbolPickerView(selection: $iconName, color: Palette.color(colorIndex))
+            }
             .navigationTitle(deck == nil ? "新しいフォルダ" : "フォルダの設定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -208,6 +226,7 @@ struct DeckEditView: View {
                 if let deck {
                     name = deck.name
                     colorIndex = deck.colorIndex
+                    iconName = deck.iconName
                     if let d = deck.testDate {
                         hasTestDate = true
                         testDate = d
@@ -226,10 +245,12 @@ struct DeckEditView: View {
         if let deck {
             deck.name = trimmed
             deck.colorIndex = colorIndex
+            deck.iconName = iconName
             deck.testDate = date
             dismiss()
         } else {
             let d = Deck(name: trimmed, testDate: date, colorIndex: colorIndex)
+            d.iconName = iconName
             context.insert(d)
             dismiss()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { onCreate(d) }
@@ -253,6 +274,11 @@ struct WordEditView: View {
     @State private var example = ""
     @State private var memo = ""
     @State private var flagged = false
+    @State private var suspended = false
+    @State private var posSuggestion = ""
+    @State private var exampleSuggestion = ""
+    @State private var relations: [(RelationKind, Word)] = []
+    @State private var showRelationPicker = false
     @State private var customToken = ""
     @State private var addedCount = 0
     @State private var savedTick = 0
@@ -378,27 +404,84 @@ struct WordEditView: View {
                 Section {
                     HStack(spacing: 8) {
                         ForEach(Self.posOptions, id: \.self) { p in
-                            BarChip(text: p, selected: partOfSpeech == p, tint: .indigo) {
-                                partOfSpeech = partOfSpeech == p ? "" : p
-                            }
+                            posChip(p)
                         }
                     }
                 } header: {
                     Label("品詞", systemImage: "tag.fill")
+                } footer: {
+                    if partOfSpeech.isEmpty && !posSuggestion.isEmpty {
+                        Text("点線の「\(posSuggestion)」は候補です。何も選ばなければこれで保存します")
+                    }
                 }
 
                 Section {
-                    TextField("例文", text: $example, axis: .vertical)
-                        .textInputAutocapitalization(.sentences)
-                        .focused($focus, equals: .example)
+                    HStack(alignment: .top, spacing: 8) {
+                        TextField("", text: $example, prompt: Text(exampleSuggestion.isEmpty ? "例文" : exampleSuggestion), axis: .vertical)
+                            .textInputAutocapitalization(.sentences)
+                            .focused($focus, equals: .example)
+                        if example.isEmpty && !exampleSuggestion.isEmpty {
+                            Button {
+                                example = exampleSuggestion
+                            } label: {
+                                Image(systemName: "return")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(6)
+                                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 6))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("例文の候補を使う")
+                        }
+                    }
                     TextField("メモ（覚え方、教科書のページなど）", text: $memo, axis: .vertical)
                         .focused($focus, equals: .memo)
                     Toggle(isOn: $flagged) {
                         Label("苦手マーク", systemImage: "flag.fill")
                     }
                     .tint(.orange)
+                    Toggle(isOn: $suspended) {
+                        Label("覚えた（出題しない）", systemImage: "checkmark.seal.fill")
+                    }
+                    .tint(.teal)
                 } header: {
                     Label("例文・メモ", systemImage: "quote.bubble.fill")
+                } footer: {
+                    if example.isEmpty && !exampleSuggestion.isEmpty {
+                        Text("例文の候補は英英辞書（dictionaryapi.dev）からです。空のまま保存すると候補が入ります")
+                    }
+                }
+
+                Section {
+                    ForEach(Array(relations.enumerated()), id: \.offset) { i, pair in
+                        HStack(spacing: 10) {
+                            Text(pair.0.short)
+                                .font(.caption.weight(.heavy))
+                                .foregroundStyle(.white)
+                                .frame(width: 22, height: 22)
+                                .background(pair.0.color.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(pair.1.answerEnglish).font(.subheadline.weight(.semibold))
+                                Text(Tokens.strip(pair.1.meaning)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(pair.0.title).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .swipeActions {
+                            Button(role: .destructive) {
+                                relations.remove(at: i)
+                            } label: { Label("外す", systemImage: "minus.circle.fill") }
+                        }
+                    }
+                    Button {
+                        showRelationPicker = true
+                    } label: {
+                        Label("関連語を追加", systemImage: "link.circle.fill")
+                    }
+                } header: {
+                    Label("関連語", systemImage: "link")
+                } footer: {
+                    Text("派生語・類義語・反意語を登録済みの単語とつなげます。答えの画面に表示されます。")
                 }
 
                 if let word, word.studied {
@@ -458,9 +541,7 @@ struct WordEditView: View {
                         }
                         Divider().frame(height: 22).padding(.horizontal, 2)
                         ForEach(Self.posOptions, id: \.self) { p in
-                            BarChip(text: p, selected: partOfSpeech == p, tint: .indigo) {
-                                partOfSpeech = partOfSpeech == p ? "" : p
-                            }
+                            posChip(p)
                         }
                     }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -473,6 +554,23 @@ struct WordEditView: View {
             .background {
                 if #available(iOS 18.0, *) {
                     SingleTranslator(text: spokenEnglish, result: $suggestion)
+                }
+            }
+            .task(id: Tokens.strip(english)) {
+                let term = Tokens.strip(english).trimmingCharacters(in: .whitespaces)
+                posSuggestion = DictionaryLookup.guessPartOfSpeech(term)
+                exampleSuggestion = ""
+                guard AutoTranslate.isTranslatable(term) else { return }
+                try? await Task.sleep(for: .milliseconds(700))
+                guard !Task.isCancelled else { return }
+                let r = await DictionaryLookup.lookup(term)
+                guard !Task.isCancelled, Tokens.strip(english).trimmingCharacters(in: .whitespaces) == term else { return }
+                if !r.partOfSpeech.isEmpty { posSuggestion = r.partOfSpeech }
+                exampleSuggestion = r.example
+            }
+            .sheet(isPresented: $showRelationPicker) {
+                RelationPickerView(exclude: word, already: relations.map { $0.1.uid }) { kind, w in
+                    relations.append((kind, w))
                 }
             }
             .sensoryFeedback(.success, trigger: savedTick)
@@ -490,9 +588,25 @@ struct WordEditView: View {
                     example = word.example
                     memo = word.memo
                     flagged = word.flagged
+                    suspended = word.suspended
+                    relations = Relations.resolve(word, in: context)
                 } else {
                     focus = .english
                 }
+            }
+        }
+    }
+
+    /// 品詞のチップ（候補は点線で表示）
+    private func posChip(_ p: String) -> some View {
+        BarChip(text: p, selected: partOfSpeech == p, tint: .indigo) {
+            partOfSpeech = partOfSpeech == p ? "" : p
+        }
+        .overlay {
+            if partOfSpeech.isEmpty && posSuggestion == p {
+                Capsule()
+                    .strokeBorder(Color.indigo, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    .allowsHitTesting(false)
             }
         }
     }
@@ -550,27 +664,42 @@ struct WordEditView: View {
         guard canSave else { return }
         let e = english.trimmingCharacters(in: .whitespacesAndNewlines)
         let m = effectiveMeaning
+        let pos = partOfSpeech.isEmpty ? posSuggestion : partOfSpeech
+        let ex = example.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? exampleSuggestion : example.trimmingCharacters(in: .whitespacesAndNewlines)
+        let target: Word
         if let word {
             word.english = e
             word.meaning = m
-            word.partOfSpeech = partOfSpeech
-            word.example = example.trimmingCharacters(in: .whitespacesAndNewlines)
+            word.partOfSpeech = pos
+            word.example = ex
             word.memo = memo.trimmingCharacters(in: .whitespacesAndNewlines)
             word.flagged = flagged
+            word.suspended = suspended
+            target = word
         } else {
-            let w = Word(english: e, meaning: m, partOfSpeech: partOfSpeech,
-                         example: example.trimmingCharacters(in: .whitespacesAndNewlines),
+            let w = Word(english: e, meaning: m, partOfSpeech: pos,
+                         example: ex,
                          memo: memo.trimmingCharacters(in: .whitespacesAndNewlines))
             w.flagged = flagged
+            w.suspended = suspended
             context.insert(w)
             w.deck = deck
             addedCount += 1
+            target = w
+        }
+        // 関連語をつなぎ直す
+        for (_, old) in Relations.resolve(target, in: context) where !relations.contains(where: { $0.1.uid == old.uid }) {
+            Relations.unlink(target, old)
+        }
+        for (kind, other) in relations {
+            Relations.link(target, other, kind: kind)
         }
         savedTick += 1
         if close {
             dismiss()
         } else {
             english = ""; meaning = ""; suggestion = ""; partOfSpeech = ""; example = ""; memo = ""; flagged = false
+            suspended = false; relations = []; posSuggestion = ""; exampleSuggestion = ""
             focus = .english
         }
     }
@@ -809,5 +938,72 @@ struct BulkAddView: View {
             w.deck = deck
         }
         dismiss()
+    }
+}
+
+// MARK: - 関連語を選ぶ
+
+struct RelationPickerView: View {
+    let exclude: Word?
+    let already: [UUID]
+    let onPick: (RelationKind, Word) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Query private var words: [Word]
+    @State private var kind: RelationKind = .synonym
+    @State private var search = ""
+
+    private var candidates: [Word] {
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        return words
+            .filter { $0.uid != exclude?.uid && !already.contains($0.uid) }
+            .filter { q.isEmpty || $0.english.lowercased().contains(q) || $0.meaning.lowercased().contains(q) }
+            .sorted { $0.answerEnglish.lowercased() < $1.answerEnglish.lowercased() }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Picker("種類", selection: $kind) {
+                        ForEach(RelationKind.allCases) { k in
+                            Text(k.title).tag(k)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                }
+                Section {
+                    ForEach(candidates) { w in
+                        Button {
+                            onPick(kind, w)
+                            dismiss()
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(w.answerEnglish).font(.headline).foregroundStyle(.primary)
+                                    Text(Tokens.strip(w.meaning)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if let d = w.deck {
+                                    Image(systemName: d.iconName)
+                                        .font(.caption)
+                                        .foregroundStyle(Palette.color(d.colorIndex))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "単語を検索")
+            .navigationTitle("関連語を追加")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    CancelToolbarButton { dismiss() }
+                }
+            }
+        }
     }
 }

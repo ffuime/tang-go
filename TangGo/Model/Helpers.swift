@@ -1,6 +1,8 @@
 import Foundation
 import SwiftData
 import AVFoundation
+import SwiftUI
+import Observation
 
 enum ConfusionStore {
     /// 混同を記録（向きは問わない）
@@ -49,15 +51,58 @@ final class Speaker {
     static let shared = Speaker()
     private let synth = AVSpeechSynthesizer()
 
-    func speak(_ text: String, rate: Float = 0.45) {
+    /// 設定の速さ（0.1〜0.6）
+    static var normalRate: Float {
+        let v = UserDefaults.standard.object(forKey: Pref.speechRate) as? Double ?? 0.45
+        return Float(v)
+    }
+
+    /// ゆっくり（設定の速さの6割）
+    static var slowRate: Float { max(0.08, normalRate * 0.6) }
+
+    static var voice: AVSpeechSynthesisVoice? {
+        if let id = UserDefaults.standard.string(forKey: Pref.voiceID), !id.isEmpty,
+           let v = AVSpeechSynthesisVoice(identifier: id) {
+            return v
+        }
+        return AVSpeechSynthesisVoice(language: "en-US")
+    }
+
+    /// 選べる英語の声
+    static var englishVoices: [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix("en") }
+            .sorted { ($0.language, $0.name) < ($1.language, $1.name) }
+    }
+
+    static func regionName(_ language: String) -> String {
+        switch language {
+        case "en-US": return "アメリカ"
+        case "en-GB": return "イギリス"
+        case "en-AU": return "オーストラリア"
+        case "en-IE": return "アイルランド"
+        case "en-IN": return "インド"
+        case "en-ZA": return "南アフリカ"
+        case "en-CA": return "カナダ"
+        case "en-NZ": return "ニュージーランド"
+        case "en-SG": return "シンガポール"
+        default: return language
+        }
+    }
+
+    func speak(_ text: String, rate: Float? = nil, voice: AVSpeechSynthesisVoice? = nil) {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         try? session.setActive(true)
         synth.stopSpeaking(at: .immediate)
         let u = AVSpeechUtterance(string: text)
-        u.voice = AVSpeechSynthesisVoice(language: "en-US")
-        u.rate = rate
+        u.voice = voice ?? Self.voice
+        u.rate = rate ?? Self.normalRate
         synth.speak(u)
+    }
+
+    func speakSlow(_ text: String) {
+        speak(text, rate: Self.slowRate)
     }
 }
 
@@ -75,6 +120,11 @@ enum Pref {
     static let studyDays = "studyDays"
     static let customTokens = "customTokens"
     static let dailyStats = "dailyStats"
+    static let dailyGoal = "dailyGoal"
+    static let speechRate = "speechRate"
+    static let voiceID = "voiceID"
+    static let accentIndex = "accentIndex"
+    static let textSize = "textSize"
 }
 
 extension Date {
@@ -178,6 +228,19 @@ enum StudyStats {
         }
     }
 
+    /// 1問戻したときに記録を取り消す
+    static func unrecord(correct: Bool, on date: Date = Date()) {
+        var dict = load()
+        let key = dayKey(date)
+        guard var stat = dict[key], stat.answered > 0 else { return }
+        stat.answered -= 1
+        if correct { stat.correct = max(0, stat.correct - 1) }
+        dict[key] = stat
+        if let data = try? JSONEncoder().encode(dict), let s = String(data: data, encoding: .utf8) {
+            UserDefaults.standard.set(s, forKey: Pref.dailyStats)
+        }
+    }
+
     /// これまでの最長連続日数
     static func bestStreak(_ dict: [String: DayStat]) -> Int {
         let cal = Calendar.current
@@ -237,5 +300,108 @@ enum Cloze {
             }
         }
         return result
+    }
+}
+
+/// アクセントカラーと文字サイズ
+@Observable
+final class Theme {
+    static let shared = Theme()
+
+    static let accentChoices: [(name: String, color: Color)] = [
+        ("ブルー", Color("AccentColor")), ("インディゴ", .indigo), ("パープル", .purple), ("ピンク", .pink),
+        ("レッド", .red), ("オレンジ", .orange), ("グリーン", .green), ("ミント", .mint), ("ティール", .teal), ("ブラウン", .brown)
+    ]
+
+    static let textSizes: [(name: String, size: DynamicTypeSize)] = [
+        ("小", .medium), ("標準", .large), ("大", .xLarge), ("特大", .xxLarge)
+    ]
+
+    var accentIndex: Int {
+        didSet { UserDefaults.standard.set(accentIndex, forKey: Pref.accentIndex) }
+    }
+    var textSizeIndex: Int {
+        didSet { UserDefaults.standard.set(textSizeIndex, forKey: Pref.textSize) }
+    }
+
+    private init() {
+        accentIndex = UserDefaults.standard.integer(forKey: Pref.accentIndex)
+        textSizeIndex = UserDefaults.standard.object(forKey: Pref.textSize) as? Int ?? 1
+    }
+
+    var accent: Color {
+        Theme.accentChoices.indices.contains(accentIndex) ? Theme.accentChoices[accentIndex].color : Theme.accentChoices[0].color
+    }
+
+    var dynamicType: DynamicTypeSize {
+        Theme.textSizes.indices.contains(textSizeIndex) ? Theme.textSizes[textSizeIndex].size : .large
+    }
+}
+
+extension Color {
+    /// 設定で選んだアクセントカラー
+    static var appAccent: Color { Theme.shared.accent }
+}
+
+/// 関連語（派生語・類義語・反意語・関連）
+enum RelationKind: String, CaseIterable, Identifiable {
+    case derived, synonym, antonym, related
+    var id: String { rawValue }
+    var short: String {
+        switch self {
+        case .derived: return "派"
+        case .synonym: return "類"
+        case .antonym: return "反"
+        case .related: return "関"
+        }
+    }
+    var title: String {
+        switch self {
+        case .derived: return "派生語"
+        case .synonym: return "類義語"
+        case .antonym: return "反意語"
+        case .related: return "関連語"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .derived: return .indigo
+        case .synonym: return .green
+        case .antonym: return .red
+        case .related: return .gray
+        }
+    }
+}
+
+enum Relations {
+    static func entries(_ w: Word) -> [(RelationKind, UUID)] {
+        w.relations.compactMap { s in
+            let parts = s.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let k = RelationKind(rawValue: parts[0]), let id = UUID(uuidString: parts[1]) else { return nil }
+            return (k, id)
+        }
+    }
+
+    /// 両方の単語に関連をつける
+    static func link(_ a: Word, _ b: Word, kind: RelationKind) {
+        guard a.uid != b.uid else { return }
+        unlink(a, b)
+        a.relations.append("\(kind.rawValue)|\(b.uid.uuidString)")
+        b.relations.append("\(kind.rawValue)|\(a.uid.uuidString)")
+    }
+
+    static func unlink(_ a: Word, _ b: Word) {
+        a.relations.removeAll { $0.hasSuffix(b.uid.uuidString) }
+        b.relations.removeAll { $0.hasSuffix(a.uid.uuidString) }
+    }
+
+    static func resolve(_ w: Word, in context: ModelContext) -> [(RelationKind, Word)] {
+        let list = entries(w)
+        guard !list.isEmpty else { return [] }
+        let ids = list.map { $0.1 }
+        let descriptor = FetchDescriptor<Word>(predicate: #Predicate { ids.contains($0.uid) })
+        let words = (try? context.fetch(descriptor)) ?? []
+        let byID = Dictionary(words.map { ($0.uid, $0) }, uniquingKeysWith: { a, _ in a })
+        return list.compactMap { k, id in byID[id].map { (k, $0) } }
     }
 }
