@@ -16,6 +16,10 @@ final class Deck {
     var pinned: Bool = false
     var archived: Bool = false
     var sortIndex: Double = 0
+    /// 教科（英語以外のフォルダも作れる）
+    var subject: String = "英語"
+    /// テスト範囲ノートから取り込んだ範囲（1行ずつ。先頭が ☑ なら完了）
+    var rangeNote: String = ""
     @Relationship(deleteRule: .cascade, inverse: \Word.deck)
     var words: [Word] = []
 
@@ -44,6 +48,8 @@ final class Word {
     var flagged: Bool = false
     /// 覚えたので出題しない
     var suspended: Bool = false
+    /// 文として覚える（本文・構文など）
+    var isSentence: Bool = false
     /// 関連語（"種類|UUID" の形）
     var relations: [String] = []
 

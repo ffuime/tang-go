@@ -54,7 +54,7 @@ enum StudyMode: Int, CaseIterable, Identifiable {
         case .arrange: return "バラバラの文字（熟語は単語）をタップして並べる"
         case .listening: return "音声だけを聞いて、つづりを書く"
         case .match: return "英語と意味のペアをタイムアタックで消していく"
-        case .cloze: return "例文の空欄に入る単語を書く（例文がある単語だけ）"
+        case .cloze: return "例文や文の空欄に入る語を書く（例文がある単語と文だけ）"
         }
     }
     var tint: Color {
@@ -76,7 +76,7 @@ enum StudyMode: Int, CaseIterable, Identifiable {
         case .arrange: return "並び替えは「あ → A」で出題します"
         case .listening: return "聞き取りは音声からつづりを書きます"
         case .match: return "マッチは英語と意味を両方並べます"
-        case .cloze: return "穴埋めは例文の空欄に英語を書きます"
+        case .cloze: return "穴埋めは例文や文の空欄に書きます"
         default: return nil
         }
     }

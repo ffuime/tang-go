@@ -37,6 +37,8 @@ struct DeckDetailView: View {
         case stale = "しばらく見ていない"
         case unseen = "未学習"
         case suspended = "覚えたにした"
+        case sentences = "文だけ"
+        case wordsOnly = "単語だけ"
         var id: String { rawValue }
     }
 
@@ -48,6 +50,7 @@ struct DeckDetailView: View {
     @State private var showAdd = false
     @State private var bulkMode: BulkStart?
     @State private var showEditDeck = false
+    @State private var showPassage = false
     @State private var studyRequest: StudySetupRequest?
     @State private var redSheet: RedSheet = .off
     @State private var revealed: Set<UUID> = []
@@ -90,6 +93,8 @@ struct DeckDetailView: View {
         case .stale: list = list.filter(StaleWords.isStale)
         case .unseen: list = list.filter { !$0.studied }
         case .suspended: list = list.filter(\.suspended)
+        case .sentences: list = list.filter(\.isSentence)
+        case .wordsOnly: list = list.filter { !$0.isSentence }
         }
         if !posFilter.isEmpty {
             list = list.filter { $0.partOfSpeech == posFilter }
@@ -126,6 +131,12 @@ struct DeckDetailView: View {
                     summary
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
+                    if !deck.rangeNote.isEmpty {
+                        RangeNoteCard(note: deck.rangeNote)
+                            .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 0, trailing: 0))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
                 }
             }
 
@@ -150,6 +161,13 @@ struct DeckDetailView: View {
                                 bulkMode = BulkStart(source: .camera)
                             } label: {
                                 Label("カメラ", systemImage: "camera.fill")
+                            }
+                            if Subject.isEnglish(deck.subject) {
+                                Button {
+                                    showPassage = true
+                                } label: {
+                                    Label("本文", systemImage: "doc.text.magnifyingglass")
+                                }
                             }
                         }
                         .secondaryButton()
@@ -246,6 +264,7 @@ struct DeckDetailView: View {
         .sheet(item: $editingWord) { w in WordEditView(word: w, deck: deck) }
         .sheet(item: $bulkMode) { m in BulkAddView(deck: deck, startSource: m.source) }
         .sheet(isPresented: $showEditDeck) { DeckEditView(deck: deck) { _ in } }
+        .sheet(isPresented: $showPassage) { PassageView(deck: deck) }
         .sheet(item: $transfer) { t in
             FolderPickerView(title: t.copy ? "コピー先" : "移動先", exclude: deck) { target in
                 perform(t, to: target)
@@ -323,8 +342,8 @@ struct DeckDetailView: View {
                         ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
                     }
                     Picker("品詞", selection: $posFilter) {
-                        Text("品詞：すべて").tag("")
-                        ForEach(WordEditView.posOptions, id: \.self) { Text("品詞：\($0)").tag($0) }
+                        Text("\(Subject.tagTitle(deck.subject))：すべて").tag("")
+                        ForEach(Subject.tags(deck.subject), id: \.self) { Text("\(Subject.tagTitle(deck.subject))：\($0)").tag($0) }
                     }
                     Picker("並べ替え", selection: $sortKey) {
                         ForEach(SortKey.allCases) { Text($0.rawValue).tag($0) }
@@ -340,6 +359,9 @@ struct DeckDetailView: View {
                         Button { bulkMode = BulkStart() } label: { Label("まとめ登録", systemImage: "list.bullet.clipboard") }
                         Button { bulkMode = BulkStart(source: .camera) } label: { Label("カメラで登録", systemImage: "camera") }
                         Button { bulkMode = BulkStart(source: .photos) } label: { Label("写真から登録", systemImage: "photo") }
+                        if Subject.isEnglish(deck.subject) {
+                            Button { showPassage = true } label: { Label("本文から拾う", systemImage: "doc.text.magnifyingglass") }
+                        }
                     }
                     Section {
                         Button {
@@ -572,6 +594,14 @@ struct WordRow: View {
                     .font(.system(.headline, design: .rounded))
                     .modifier(RedSheetCover(active: redSheet == .english && !revealed))
                 HStack(spacing: 6) {
+                    if word.isSentence {
+                        Text("文")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.purple)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                    }
                     if !word.partOfSpeech.isEmpty {
                         Text(word.partOfSpeech)
                             .font(.caption2.weight(.bold))

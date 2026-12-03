@@ -96,7 +96,9 @@ final class Speaker {
         try? session.setActive(true)
         synth.stopSpeaking(at: .immediate)
         let u = AVSpeechUtterance(string: text)
-        u.voice = voice ?? Self.voice
+        // 日本語が入っていれば日本語の声で読む（英語以外の教科）
+        let isJapanese = text.contains { !$0.isASCII && ($0.isLetter || $0.isNumber) }
+        u.voice = isJapanese ? AVSpeechSynthesisVoice(language: "ja-JP") : (voice ?? Self.voice)
         u.rate = rate ?? Self.normalRate
         synth.speak(u)
     }
@@ -275,6 +277,23 @@ enum Cloze {
 
     /// 例文の中から単語（活用形も）を探して空欄にする
     static func make(for word: Word) -> Blank? {
+        // 文として覚えるものは、文そのものの1語を空欄にする
+        if word.isSentence {
+            let sentence = word.answerEnglish
+            var ranges: [Range<String.Index>] = []
+            sentence.enumerateSubstrings(in: sentence.startIndex..<sentence.endIndex, options: .byWords) { sub, range, _, _ in
+                if let sub, sub.count >= 4 { ranges.append(range) }
+            }
+            if ranges.isEmpty {
+                sentence.enumerateSubstrings(in: sentence.startIndex..<sentence.endIndex, options: .byWords) { _, range, _, _ in
+                    ranges.append(range)
+                }
+            }
+            guard !ranges.isEmpty else { return nil }
+            let seed = word.uid.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fffffff }
+            let r = ranges[seed % ranges.count]
+            return Blank(before: String(sentence[..<r.lowerBound]), answer: String(sentence[r]), after: String(sentence[r.upperBound...]))
+        }
         let example = word.example
         guard !example.isEmpty else { return nil }
         let target = word.answerEnglish.trimmingCharacters(in: .whitespaces)

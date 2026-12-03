@@ -30,7 +30,7 @@ struct ClozeQuestion: View {
             VStack(spacing: 20) {
                 if let b = blank {
                     VStack(alignment: .leading, spacing: 14) {
-                        Label("例文", systemImage: "text.quote")
+                        Label(word.isSentence ? "文" : "例文", systemImage: word.isSentence ? "text.alignleft" : "text.quote")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(.secondary)
                         sentence(b)
@@ -56,12 +56,12 @@ struct ClozeQuestion: View {
                     .padding(.horizontal)
                     .padding(.top, 16)
 
-                    TextField("空欄に入る英語", text: $text)
+                    TextField("空欄に入る語", text: $text)
                         .font(.system(.title2, design: .rounded).weight(.semibold))
                         .multilineTextAlignment(.center)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .keyboardType(.asciiCapable)
+                        .keyboardType(word.isEnglish ? .asciiCapable : .default)
                         .submitLabel(.done)
                         .padding(.vertical, 16)
                         .padding(.horizontal)
@@ -153,7 +153,7 @@ struct ClozeQuestion: View {
         }
         if case .correct? = outcome { session.showMark(true) } else { session.showMark(false) }
         if case .correct(let slow)? = outcome {
-            if autoSpeak { Speaker.shared.speak(word.example) }
+            if autoSpeak { Speaker.shared.speak(word.isSentence ? word.spokenEnglish : word.example) }
             DispatchQueue.main.asyncAfter(deadline: .now() + (slow ? 1.2 : 0.9)) {
                 session.answer(slow ? .unsure : .know, hesitated: slow)
             }

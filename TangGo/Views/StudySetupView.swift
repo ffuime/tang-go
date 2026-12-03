@@ -35,6 +35,11 @@ enum StudySources {
         if !missed.isEmpty { list.append(StudySource(name: "間違えた・迷った", words: missed)) }
         let stale = all.filter(StaleWords.isStale).sorted { ($0.lastReviewed ?? .distantPast) < ($1.lastReviewed ?? .distantPast) }
         if !stale.isEmpty { list.append(StudySource(name: "しばらく見ていない", words: stale)) }
+        let sentences = all.filter(\.isSentence)
+        if !sentences.isEmpty && sentences.count != all.count {
+            list.append(StudySource(name: "文だけ", words: sentences))
+            list.append(StudySource(name: "単語だけ", words: all.filter { !$0.isSentence }))
+        }
         if !suspended.isEmpty { list.append(StudySource(name: "覚えたにした単語", words: suspended)) }
         if let extra { list.append(extra) }
         return list
@@ -65,6 +70,8 @@ enum StudyLauncher {
         let d = UserDefaults.standard
         var mode = StudyMode(rawValue: d.integer(forKey: Pref.lastMode)) ?? .card
         if mode == .choice && pool.count < 2 { mode = .card }
+        let subj = sources.first(where: { !$0.words.isEmpty })?.words.first?.deck?.subject
+        if mode == .listening && !Subject.isEnglish(subj) { mode = .card }
         if mode == .cloze && !sources.contains(where: { !usable($0.words, for: .cloze).isEmpty }) { mode = .card }
         let direction = Direction(rawValue: d.integer(forKey: Pref.lastDirection)) ?? .enToJa
         let order = QuestionOrder(rawValue: d.integer(forKey: Pref.lastOrder)) ?? .shuffle
@@ -150,6 +157,11 @@ struct StudySetupView: View {
     @FocusState private var countFocused: Bool
 
     private var mode: StudyMode { StudyMode(rawValue: modeRaw) ?? .card }
+    private var subject: String { request.sources.first(where: { !$0.words.isEmpty })?.words.first?.deck?.subject ?? "英語" }
+    /// 英語以外では聞き取りを出さない
+    private var modes: [StudyMode] {
+        Subject.isEnglish(subject) ? StudyMode.allCases : StudyMode.allCases.filter { $0 != .listening }
+    }
     private var direction: Direction { Direction(rawValue: directionRaw) ?? .enToJa }
     private var order: QuestionOrder { QuestionOrder(rawValue: orderRaw) ?? .shuffle }
 
@@ -206,6 +218,7 @@ struct StudySetupView: View {
             }
             .onAppear {
                 if let m = request.preferredMode { modeRaw = m.rawValue }
+                if !modes.contains(mode) { modeRaw = StudyMode.card.rawValue }
                 pagedMode = modeRaw
                 if let i = request.sources.firstIndex(where: { $0.name == lastSource }) {
                     sourceIndex = i
@@ -227,7 +240,7 @@ struct StudySetupView: View {
         VStack(spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 14) {
-                    ForEach(StudyMode.allCases) { m in
+                    ForEach(modes) { m in
                         ModeCard(mode: m, selected: m == mode)
                             .containerRelativeFrame(.horizontal)
                             .id(m.rawValue)
@@ -249,7 +262,7 @@ struct StudySetupView: View {
             .frame(height: 200)
 
             HStack(spacing: 7) {
-                ForEach(StudyMode.allCases) { m in
+                ForEach(modes) { m in
                     Capsule()
                         .fill(m == mode ? m.tint : Color(.tertiarySystemFill))
                         .frame(width: m == mode ? 20 : 7, height: 7)
@@ -308,7 +321,7 @@ struct StudySetupView: View {
             row(icon: "arrow.left.arrow.right.circle.fill", title: "テスト対象") {
                 Picker("テスト対象", selection: $directionRaw) {
                     ForEach(Direction.allCases) { d in
-                        Text(d.title).tag(d.rawValue)
+                        Text(Subject.directionTitle(d, subject: subject)).tag(d.rawValue)
                     }
                 }
                 .pickerStyle(.segmented)

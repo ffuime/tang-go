@@ -122,6 +122,14 @@ struct SettingsView: View {
                     Text("読み上げボタンを長押しすると、さらにゆっくり読みます。★は高音質の声です。声を増やすには、iPhoneの「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」から英語の声をダウンロードしてください。")
                 }
 
+                Section {
+                    PasteImportButton()
+                } header: {
+                    Text("連携")
+                } footer: {
+                    Text("テスト範囲ノートの「Tang-goに送る」を押すと、そのまま開いて取り込めます。開けないときは、そこでコピーしてからこのボタンを押してください。")
+                }
+
                 Section("記録") {
                     LabeledContent { Text("\(words.count)語") } label: { Label("登録した単語", systemImage: "text.book.closed.fill") }
                     LabeledContent { Text("\(words.filter(\.isMastered).count)語") } label: { Label("覚えた単語", systemImage: "checkmark.seal.fill") }

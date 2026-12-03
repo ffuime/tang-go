@@ -14,6 +14,7 @@ struct StudySessionView: View {
             Group {
                 if session.mode == .match && !session.isFinished {
                     MatchGameView(session: session)
+                        .transition(.opacity.combined(with: .scale(scale: 0.95)))
                 } else if let word = session.current {
                     VStack(spacing: 0) {
                         progressBar
@@ -22,14 +23,27 @@ struct StudySessionView: View {
                             .transition(transition)
                     }
                     .animation(.spring(response: 0.42, dampingFraction: 0.86), value: session.index)
+                    .transition(.asymmetric(
+                        insertion: .opacity,
+                        removal: .scale(scale: 0.92).combined(with: .opacity)
+                    ))
                 } else {
                     ResultView(session: session) { words in
-                        session = StudySession(words: words.shuffled(), mode: session.mode, direction: session.direction, pool: session.pool)
+                        withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) {
+                            session = StudySession(words: words.shuffled(), mode: session.mode, direction: session.direction, pool: session.pool)
+                        }
                     } onClose: {
                         dismiss()
                     }
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .bottom)
+                            .combined(with: .opacity)
+                            .combined(with: .modifier(active: BlurEffect(radius: 14), identity: BlurEffect(radius: 0))),
+                        removal: .opacity
+                    ))
                 }
             }
+            .animation(.spring(response: 0.55, dampingFraction: 0.86), value: session.isFinished)
             .background(Color(.systemGroupedBackground))
             .navigationTitle(session.isFinished ? "結果" : session.mode.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -191,14 +205,14 @@ struct PromptView: View {
             if direction == .enToJa {
                 HStack(spacing: 10) {
                     TokenText(word.english, alignment: .center)
-                        .font(.system(size: 38, weight: .bold, design: .rounded))
+                        .font(.system(size: word.isSentence ? 24 : 38, weight: .bold, design: .rounded))
                         .multilineTextAlignment(.center)
                         .minimumScaleFactor(0.5)
                     if showSpeaker { SpeakButton(text: word.spokenEnglish) }
                 }
             } else {
                 TokenText(word.meaning, alignment: .center)
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.system(size: word.isSentence ? 22 : 28, weight: .bold))
                     .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.5)
             }
@@ -395,7 +409,7 @@ struct CardQuestion: View {
             face {
                 VStack {
                     HStack {
-                        Text(session.direction.title)
+                        Text(Subject.directionTitle(session.direction, subject: word.subject))
                             .font(.caption.weight(.bold))
                             .foregroundStyle(.secondary)
                         Spacer()
@@ -790,12 +804,12 @@ struct SpellingQuestion: View {
                 .padding(.horizontal)
                 .padding(.top, 16)
 
-                TextField(isJaToEn ? "英語を入力" : "意味を入力", text: $text)
+                TextField(isJaToEn ? (word.isEnglish ? "英語を入力" : "\(Subject.labels(word.subject).front)を入力") : "意味を入力", text: $text)
                     .font(.system(.title2, design: .rounded).weight(.semibold))
                     .multilineTextAlignment(.center)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .keyboardType(isJaToEn ? .asciiCapable : .default)
+                    .keyboardType(isJaToEn && word.isEnglish ? .asciiCapable : .default)
                     .submitLabel(.done)
                     .padding(.vertical, 16)
                     .padding(.horizontal)

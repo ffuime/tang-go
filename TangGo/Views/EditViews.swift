@@ -127,6 +127,7 @@ struct DeckEditView: View {
     @State private var name = ""
     @State private var colorIndex = Int.random(in: 0..<Palette.colors.count)
     @State private var iconName = "folder.fill"
+    @State private var subject = "英語"
     @State private var showSymbols = false
     @State private var hasTestDate = false
     @State private var testDate = Calendar.current.date(byAdding: .day, value: 14, to: Date()) ?? Date()
@@ -191,6 +192,25 @@ struct DeckEditView: View {
                 }
 
                 Section {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Subject.all, id: \.self) { sub in
+                                BarChip(text: sub, selected: subject == sub, tint: Palette.color(colorIndex)) {
+                                    withAnimation(.snappy) { changeSubject(sub) }
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } header: {
+                    Label("教科", systemImage: "books.vertical.fill")
+                } footer: {
+                    Text(Subject.isEnglish(subject)
+                         ? "英語は自動翻訳・読み上げ・辞書が使えます。"
+                         : "「\(Subject.labels(subject).front)」と「\(Subject.labels(subject).back)」のカードとして使います。")
+                }
+
+                Section {
                     Toggle(isOn: $hasTestDate.animation()) {
                         Label("テスト日", systemImage: "calendar.circle.fill")
                     }
@@ -227,6 +247,7 @@ struct DeckEditView: View {
                     name = deck.name
                     colorIndex = deck.colorIndex
                     iconName = deck.iconName
+                    subject = deck.subject
                     if let d = deck.testDate {
                         hasTestDate = true
                         testDate = d
@@ -239,6 +260,14 @@ struct DeckEditView: View {
         .presentationDetents([.medium, .large])
     }
 
+    private func changeSubject(_ new: String) {
+        // アイコンを自分で変えていなければ、教科に合ったものにする
+        if iconName == "folder.fill" || iconName == Subject.defaultIcon(subject) {
+            iconName = Subject.defaultIcon(new)
+        }
+        subject = new
+    }
+
     private func save() {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         let date = hasTestDate ? testDate : nil
@@ -246,11 +275,13 @@ struct DeckEditView: View {
             deck.name = trimmed
             deck.colorIndex = colorIndex
             deck.iconName = iconName
+            deck.subject = subject
             deck.testDate = date
             dismiss()
         } else {
             let d = Deck(name: trimmed, testDate: date, colorIndex: colorIndex)
             d.iconName = iconName
+            d.subject = subject
             context.insert(d)
             dismiss()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { onCreate(d) }
@@ -275,6 +306,8 @@ struct WordEditView: View {
     @State private var memo = ""
     @State private var flagged = false
     @State private var suspended = false
+    @State private var isSentence = false
+    @State private var sentenceTouched = false
     @State private var posSuggestion = ""
     @State private var exampleSuggestion = ""
     @State private var relations: [(RelationKind, Word)] = []
@@ -306,6 +339,9 @@ struct WordEditView: View {
     }
 
     private var spokenEnglish: String { Tokens.inline(english, asciiOnly: true) }
+    private var isEnglish: Bool { Subject.isEnglish(deck.subject) }
+    private var labels: (front: String, back: String) { Subject.labels(deck.subject) }
+    private var tagOptions: [String] { Subject.tags(deck.subject) }
 
     private var canSave: Bool {
         !Tokens.strip(english).trimmingCharacters(in: .whitespaces).isEmpty && !effectiveMeaning.isEmpty
@@ -316,15 +352,15 @@ struct WordEditView: View {
             Form {
                 Section {
                     HStack(spacing: 10) {
-                        TokenTextField(placeholder: "英単語・熟語", text: $english, field: .english, spaced: true, request: $insertRequest)
+                        TokenTextField(placeholder: isEnglish ? "英単語・熟語・文" : labels.front, text: $english, field: .english, spaced: true, request: $insertRequest)
                             .font(.system(.title2, design: .rounded).weight(.semibold))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .keyboardType(.asciiCapable)
+                            .keyboardType(isEnglish ? .asciiCapable : .default)
                             .focused($focus, equals: .english)
                             .submitLabel(.next)
                             .onSubmit(englishSubmitted)
-                        if AutoTranslate.isTranslatable(spokenEnglish) {
+                        if isEnglish && AutoTranslate.isTranslatable(spokenEnglish) {
                             DictionaryButton(term: Tokens.strip(english))
                             SpeakButton(text: spokenEnglish)
                         }
@@ -335,7 +371,7 @@ struct WordEditView: View {
                             .foregroundStyle(.secondary)
                     }
                     HStack(spacing: 8) {
-                        TokenTextField(placeholder: "", text: $meaning, prompt: Text(suggestion.isEmpty ? "意味" : suggestion), field: .meaning, spaced: false, request: $insertRequest)
+                        TokenTextField(placeholder: "", text: $meaning, prompt: Text(suggestion.isEmpty ? labels.back : suggestion), field: .meaning, spaced: false, request: $insertRequest)
                             .focused($focus, equals: .meaning)
                             .submitLabel(word == nil ? .next : .done)
                             .onSubmit(meaningSubmitted)
@@ -364,7 +400,7 @@ struct WordEditView: View {
                             .foregroundStyle(.orange)
                     }
                 } footer: {
-                    if AutoTranslate.isAvailable {
+                    if isEnglish && AutoTranslate.isAvailable {
                         Label("意味が空のときは自動翻訳を薄く表示します。Enterでそのまま使えます", systemImage: "character.book.closed.fill")
                     }
                 }
@@ -403,12 +439,12 @@ struct WordEditView: View {
 
                 Section {
                     HStack(spacing: 8) {
-                        ForEach(Self.posOptions, id: \.self) { p in
+                        ForEach(tagOptions, id: \.self) { p in
                             posChip(p)
                         }
                     }
                 } header: {
-                    Label("品詞", systemImage: "tag.fill")
+                    Label(Subject.tagTitle(deck.subject), systemImage: "tag.fill")
                 } footer: {
                     if partOfSpeech.isEmpty && !posSuggestion.isEmpty {
                         Text("点線の「\(posSuggestion)」は候補です。何も選ばなければこれで保存します")
@@ -444,6 +480,10 @@ struct WordEditView: View {
                         Label("覚えた（出題しない）", systemImage: "checkmark.seal.fill")
                     }
                     .tint(.teal)
+                    Toggle(isOn: Binding(get: { isSentence }, set: { isSentence = $0; sentenceTouched = true })) {
+                        Label("文として覚える", systemImage: "text.alignleft")
+                    }
+                    .tint(.purple)
                 } header: {
                     Label("例文・メモ", systemImage: "quote.bubble.fill")
                 } footer: {
@@ -540,7 +580,7 @@ struct WordEditView: View {
                             BarChip(text: t, selected: false) { insertToken(t) }
                         }
                         Divider().frame(height: 22).padding(.horizontal, 2)
-                        ForEach(Self.posOptions, id: \.self) { p in
+                        ForEach(tagOptions, id: \.self) { p in
                             posChip(p)
                         }
                     }
@@ -553,13 +593,18 @@ struct WordEditView: View {
             }
             .background {
                 if #available(iOS 18.0, *) {
-                    SingleTranslator(text: spokenEnglish, result: $suggestion)
+                    SingleTranslator(text: isEnglish ? spokenEnglish : "", result: $suggestion)
                 }
             }
             .task(id: Tokens.strip(english)) {
                 let term = Tokens.strip(english).trimmingCharacters(in: .whitespaces)
-                posSuggestion = DictionaryLookup.guessPartOfSpeech(term)
+                if !sentenceTouched {
+                    let n = term.split(separator: " ").count
+                    isSentence = isEnglish && (n >= 5 || (n >= 3 && ".?!".contains(term.last ?? " ")))
+                }
                 exampleSuggestion = ""
+                guard isEnglish, !isSentence else { posSuggestion = ""; return }
+                posSuggestion = DictionaryLookup.guessPartOfSpeech(term)
                 guard AutoTranslate.isTranslatable(term) else { return }
                 try? await Task.sleep(for: .milliseconds(700))
                 guard !Task.isCancelled else { return }
@@ -589,6 +634,8 @@ struct WordEditView: View {
                     memo = word.memo
                     flagged = word.flagged
                     suspended = word.suspended
+                    isSentence = word.isSentence
+                    sentenceTouched = true
                     relations = Relations.resolve(word, in: context)
                 } else {
                     focus = .english
@@ -675,6 +722,7 @@ struct WordEditView: View {
             word.memo = memo.trimmingCharacters(in: .whitespacesAndNewlines)
             word.flagged = flagged
             word.suspended = suspended
+            word.isSentence = isSentence
             target = word
         } else {
             let w = Word(english: e, meaning: m, partOfSpeech: pos,
@@ -682,6 +730,7 @@ struct WordEditView: View {
                          memo: memo.trimmingCharacters(in: .whitespacesAndNewlines))
             w.flagged = flagged
             w.suspended = suspended
+            w.isSentence = isSentence
             context.insert(w)
             w.deck = deck
             addedCount += 1
@@ -699,7 +748,7 @@ struct WordEditView: View {
             dismiss()
         } else {
             english = ""; meaning = ""; suggestion = ""; partOfSpeech = ""; example = ""; memo = ""; flagged = false
-            suspended = false; relations = []; posSuggestion = ""; exampleSuggestion = ""
+            suspended = false; isSentence = false; sentenceTouched = false; relations = []; posSuggestion = ""; exampleSuggestion = ""
             focus = .english
         }
     }
@@ -725,7 +774,10 @@ struct BulkAddView: View {
     @State private var translated: [String: String] = [:]
     @FocusState private var editorFocused: Bool
 
-    private var rawLines: [TextUtils.ParsedLine] { TextUtils.parseBulk(text) }
+    private var isEnglish: Bool { Subject.isEnglish(deck.subject) }
+    private var rawLines: [TextUtils.ParsedLine] {
+        isEnglish ? TextUtils.parseBulk(text) : TextUtils.parseBulkGeneric(text)
+    }
 
     private var parsed: [TextUtils.ParsedLine] {
         rawLines.map { line in
@@ -739,7 +791,8 @@ struct BulkAddView: View {
 
     /// 意味がなく翻訳が必要な英語
     private var needsTranslation: [String] {
-        Array(Set(rawLines.filter { $0.meaning.isEmpty && AutoTranslate.isTranslatable($0.english) }.map(\.english))).sorted()
+        guard isEnglish else { return [] }
+        return Array(Set(rawLines.filter { $0.meaning.isEmpty && AutoTranslate.isTranslatable($0.english) }.map(\.english))).sorted()
     }
 
     private var existing: Set<String> {
@@ -811,7 +864,11 @@ struct BulkAddView: View {
                     }
                     .buttonStyle(.borderless)
                 } footer: {
-                    Text("1行に1語。英語と意味はどちらが先でもOK。間はスペース・カンマ・タブのどれでも読み取ります。行頭の番号は無視します。" + (AutoTranslate.isAvailable ? "意味がない行は自動翻訳で補います。" : ""))
+                    if isEnglish {
+                        Text("1行に1語。英語と意味はどちらが先でもOK。間はスペース・カンマ・タブのどれでも読み取ります。行頭の番号は無視します。" + (AutoTranslate.isAvailable ? "意味がない行は自動翻訳で補います。" : ""))
+                    } else {
+                        Text("1行に1つ。「\(Subject.labels(deck.subject).front)：\(Subject.labels(deck.subject).back)」のように、コロン・タブ・スペースで区切ります。行頭の番号は無視します。")
+                    }
                 }
 
                 Section {

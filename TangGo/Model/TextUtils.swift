@@ -217,6 +217,30 @@ enum TextUtils {
         return (trimmed.map { String($0) }, "")
     }
 
+    /// 英語以外：「表<区切り>裏」を読み取る（タブ → コロン → ダッシュ → 最初の空白）
+    static func parseBulkGeneric(_ text: String) -> [ParsedLine] {
+        text.components(separatedBy: .newlines).compactMap { rawLine in
+            var line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { return nil }
+            line = stripNumbering(line)
+            var front = line
+            var back = ""
+            for sep in ["\t", "：", ":", " - ", "－", "=", "＝", "…"] {
+                if let r = line.range(of: sep) {
+                    front = String(line[..<r.lowerBound])
+                    back = String(line[r.upperBound...])
+                    break
+                }
+            }
+            if back.isEmpty, let r = line.rangeOfCharacter(from: CharacterSet(charactersIn: " 　,，")) {
+                front = String(line[..<r.lowerBound])
+                back = String(line[r.upperBound...])
+            }
+            let trimSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "　,，、"))
+            return ParsedLine(english: front.trimmingCharacters(in: trimSet), meaning: back.trimmingCharacters(in: trimSet), raw: rawLine)
+        }
+    }
+
     /// 行頭の「1.」「12)」「③」などを外す
     private static func stripNumbering(_ line: String) -> String {
         var s = Substring(line)
