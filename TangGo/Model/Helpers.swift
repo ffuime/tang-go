@@ -69,6 +69,7 @@ enum Pref {
     static let autoSpeak = "autoSpeak"          // 英語を自動で読み上げ
     static let lastMode = "lastMode"
     static let lastDirection = "lastDirection"
+    static let lastOrder = "lastOrder"
 }
 
 extension Date {

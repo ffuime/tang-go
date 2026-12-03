@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import SwiftData
 
-// MARK: - 単語帳の作成・編集
+// MARK: - フォルダの作成・編集
 
 struct DeckEditView: View {
     let deck: Deck?
@@ -11,6 +11,7 @@ struct DeckEditView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @State private var name = ""
+    @State private var colorIndex = Int.random(in: 0..<Palette.colors.count)
     @State private var hasTestDate = false
     @State private var testDate = Calendar.current.date(byAdding: .day, value: 14, to: Date()) ?? Date()
 
@@ -19,6 +20,29 @@ struct DeckEditView: View {
             Form {
                 Section("名前") {
                     TextField("例：Lesson 3、2学期期末", text: $name)
+                }
+                Section("色") {
+                    HStack(spacing: 0) {
+                        ForEach(Palette.colors.indices, id: \.self) { i in
+                            Button {
+                                colorIndex = i
+                            } label: {
+                                Circle()
+                                    .fill(Palette.color(i).gradient)
+                                    .frame(width: 30, height: 30)
+                                    .overlay {
+                                        if colorIndex == i {
+                                            Image(systemName: "checkmark")
+                                                .font(.caption.weight(.bold))
+                                                .foregroundStyle(.white)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
                 }
                 Section {
                     Toggle("テスト日を設定", isOn: $hasTestDate.animation())
@@ -30,7 +54,7 @@ struct DeckEditView: View {
                     Text("テスト日を入れると、残りの日数から1日に覚える単語の数を自動で決めます。前日は総復習の日になります。")
                 }
             }
-            .navigationTitle(deck == nil ? "新しい単語帳" : "単語帳の設定")
+            .navigationTitle(deck == nil ? "新しいフォルダ" : "フォルダの設定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -44,6 +68,7 @@ struct DeckEditView: View {
             .onAppear {
                 if let deck {
                     name = deck.name
+                    colorIndex = deck.colorIndex
                     if let d = deck.testDate {
                         hasTestDate = true
                         testDate = d
@@ -59,10 +84,11 @@ struct DeckEditView: View {
         let date = hasTestDate ? testDate : nil
         if let deck {
             deck.name = trimmed
+            deck.colorIndex = colorIndex
             deck.testDate = date
             dismiss()
         } else {
-            let d = Deck(name: trimmed, testDate: date)
+            let d = Deck(name: trimmed, testDate: date, colorIndex: colorIndex)
             context.insert(d)
             dismiss()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { onCreate(d) }
@@ -84,6 +110,8 @@ struct WordEditView: View {
     @State private var example = ""
     @State private var memo = ""
     @State private var flagged = false
+    @State private var followers: [String] = []
+    @State private var customFollower = ""
     @State private var addedCount = 0
     @State private var confirmDelete = false
     @FocusState private var focus: Field?
@@ -121,10 +149,50 @@ struct WordEditView: View {
                         .focused($focus, equals: .meaning)
                         .submitLabel(.done)
                     if duplicate {
-                        Label("この単語帳に同じ単語があります", systemImage: "exclamationmark.triangle")
+                        Label("このフォルダに同じ単語があります", systemImage: "exclamationmark.triangle")
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }
+                }
+
+                Section {
+                    if !followers.isEmpty {
+                        HStack(spacing: 8) {
+                            Text(english.isEmpty ? "〜" : english)
+                                .font(.headline)
+                                .lineLimit(1)
+                            FollowerChips(followers: followers)
+                        }
+                    }
+                    FlowLayout(spacing: 8, alignment: .leading) {
+                        ForEach(Followers.presets + followers.filter { !Followers.presets.contains($0) }, id: \.self) { f in
+                            let on = followers.contains(f)
+                            Button {
+                                if on { followers.removeAll { $0 == f } } else { followers.append(f) }
+                            } label: {
+                                Text(f)
+                                    .font(.subheadline.weight(.semibold))
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6)
+                                    .background(on ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
+                                    .foregroundStyle(on ? Color.white : Color.primary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    HStack {
+                        TextField("自分で入力（例：one's）", text: $customFollower)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit(addCustomFollower)
+                        Button("追加", action: addCustomFollower)
+                            .disabled(customFollower.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                } header: {
+                    Text("後ろに続く語")
+                } footer: {
+                    Text("例：have to ＋ do。書き取りと並び替えでは、この部分は書かなくてOKです。")
                 }
 
                 Section("品詞") {
@@ -218,11 +286,19 @@ struct WordEditView: View {
                     example = word.example
                     memo = word.memo
                     flagged = word.flagged
+                    followers = word.followers
                 } else {
                     focus = .english
                 }
             }
         }
+    }
+
+    private func addCustomFollower() {
+        let f = customFollower.trimmingCharacters(in: .whitespaces)
+        guard !f.isEmpty else { return }
+        if !followers.contains(f) { followers.append(f) }
+        customFollower = ""
     }
 
     private func save(close: Bool) {
@@ -235,11 +311,13 @@ struct WordEditView: View {
             word.example = example.trimmingCharacters(in: .whitespacesAndNewlines)
             word.memo = memo.trimmingCharacters(in: .whitespacesAndNewlines)
             word.flagged = flagged
+            word.followers = followers
         } else {
             let w = Word(english: e, meaning: m, partOfSpeech: partOfSpeech,
                          example: example.trimmingCharacters(in: .whitespacesAndNewlines),
                          memo: memo.trimmingCharacters(in: .whitespacesAndNewlines))
             w.flagged = flagged
+            w.followers = followers
             context.insert(w)
             w.deck = deck
             addedCount += 1
@@ -247,7 +325,7 @@ struct WordEditView: View {
         if close {
             dismiss()
         } else {
-            english = ""; meaning = ""; partOfSpeech = ""; example = ""; memo = ""; flagged = false
+            english = ""; meaning = ""; partOfSpeech = ""; example = ""; memo = ""; flagged = false; followers = []
             focus = .english
         }
     }
@@ -293,7 +371,7 @@ struct BulkAddView: View {
                         .autocorrectionDisabled()
                         .overlay(alignment: .topLeading) {
                             if text.isEmpty {
-                                Text("apple りんご\nbook, 本\n3. decide 決める\nlook forward to ～を楽しみに待つ")
+                                Text("apple りんご\nりんご apple\nbook, 本\n3. decide 決める")
                                     .font(.body.monospaced())
                                     .foregroundStyle(.tertiary)
                                     .padding(.top, 8)
@@ -316,7 +394,7 @@ struct BulkAddView: View {
                     }
                     .buttonStyle(.borderless)
                 } footer: {
-                    Text("1行に1語。英語と意味の間はスペース・カンマ・タブのどれでもOK。行頭の番号は無視します。")
+                    Text("1行に1語。英語と意味はどちらが先でもOK。間はスペース・カンマ・タブのどれでも読み取ります。行頭の番号は無視します。")
                 }
 
                 Section {

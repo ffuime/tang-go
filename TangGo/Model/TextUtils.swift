@@ -129,25 +129,91 @@ enum TextUtils {
             guard !line.isEmpty else { return nil }
             line = stripNumbering(line)
 
-            var en = ""
-            var ja = ""
+            var p1 = ""
+            var p2 = ""
             if let r = line.range(of: "\t") {
-                en = String(line[..<r.lowerBound])
-                ja = String(line[r.upperBound...])
+                p1 = String(line[..<r.lowerBound])
+                p2 = String(line[r.upperBound...])
+            } else if let first = line.first, !first.isASCII {
+                // 日本語が先（例：りんご apple）→ 後ろの英語部分を切り出す
+                if let idx = englishSuffixStart(line) {
+                    p1 = String(line[..<idx])
+                    p2 = String(line[idx...])
+                } else {
+                    p1 = line
+                }
             } else if let idx = line.firstIndex(where: { !$0.isASCII }) {
-                en = String(line[..<idx])
-                ja = String(line[idx...])
+                p1 = String(line[..<idx])
+                p2 = String(line[idx...])
             } else if let r = line.range(of: ",") {
-                en = String(line[..<r.lowerBound])
-                ja = String(line[r.upperBound...])
+                p1 = String(line[..<r.lowerBound])
+                p2 = String(line[r.upperBound...])
             } else {
-                en = line
+                p1 = line
             }
-            let trimSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: ",:：-–—=＝、"))
-            en = en.trimmingCharacters(in: trimSet)
-            ja = ja.trimmingCharacters(in: trimSet)
+            let trimSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: ",:：-–—=＝、，"))
+            p1 = p1.trimmingCharacters(in: trimSet)
+            p2 = p2.trimmingCharacters(in: trimSet)
+
+            // どちらが英語か判定（日本語が含まれている方を意味にする）
+            var en = p1
+            var ja = p2
+            if hasNonASCII(p1) && !hasNonASCII(p2) {
+                en = p2
+                ja = p1
+            } else if p2.isEmpty && hasNonASCII(p1) {
+                en = ""
+                ja = p1
+            }
             return ParsedLine(english: en, meaning: ja, raw: rawLine)
         }
+    }
+
+    private static func hasNonASCII(_ s: String) -> Bool {
+        s.contains { !$0.isASCII }
+    }
+
+    /// 末尾に続く英語（ASCII）部分の開始位置。英字を含まなければ nil
+    private static func englishSuffixStart(_ line: String) -> String.Index? {
+        var idx = line.endIndex
+        while idx > line.startIndex {
+            let prev = line.index(before: idx)
+            if line[prev].isASCII { idx = prev } else { break }
+        }
+        guard idx < line.endIndex else { return nil }
+        // 先頭の区切り記号や空白は飛ばす
+        var start = idx
+        while start < line.endIndex, !(line[start].isLetter) {
+            start = line.index(after: start)
+        }
+        guard start < line.endIndex else { return nil }
+        return idx
+    }
+
+    /// 書き取りで正解にするつづり（後ろに続く語は書いても書かなくてもよい）
+    static func acceptableSpellings(for word: Word) -> Set<String> {
+        let base = normalizeEnglish(word.english)
+        var set: Set<String> = [base]
+        let ascii = word.followers.filter { !hasNonASCII($0) && !$0.isEmpty }
+        for f in ascii {
+            set.insert(normalizeEnglish(base + " " + f))
+        }
+        if ascii.count > 1 {
+            set.insert(normalizeEnglish(base + " " + ascii.joined(separator: " ")))
+        }
+        // 「~」「…」で書かれていても許す
+        set.insert(normalizeEnglish(base.replacingOccurrences(of: "~", with: "").replacingOccurrences(of: "…", with: "")))
+        return set
+    }
+
+    /// 並び替え用のパーツ（熟語なら単語、1語なら文字）
+    static func arrangeTokens(_ english: String) -> (tokens: [String], separator: String) {
+        let trimmed = english.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = trimmed.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        if words.count > 1 {
+            return (words, " ")
+        }
+        return (trimmed.map { String($0) }, "")
     }
 
     /// 行頭の「1.」「12)」「③」などを外す

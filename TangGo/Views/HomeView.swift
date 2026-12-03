@@ -4,10 +4,13 @@ import SwiftData
 struct HomeView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Deck.createdAt) private var decks: [Deck]
+    @Query private var confusions: [Confusion]
     @AppStorage(Pref.newPerDay) private var newPerDay = 10
 
     @State private var showNewDeck = false
     @State private var showSettings = false
+    @State private var editingDeck: Deck?
+    @State private var deletingDeck: Deck?
     @State private var studyRequest: StudySetupRequest?
     @State private var path = NavigationPath()
 
@@ -17,79 +20,132 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                if decks.isEmpty {
-                    ContentUnavailableView {
-                        Label("単語帳がありません", systemImage: "book.closed")
-                    } description: {
-                        Text("「Lesson 3」のように、テスト範囲ごとに単語帳を作りましょう。")
-                    } actions: {
-                        Button("単語帳を作る") { showNewDeck = true }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    .listRowBackground(Color.clear)
-                } else {
-                    Section {
-                        TodayCard(plans: plans) { words in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    if decks.isEmpty {
+                        emptyState
+                    } else {
+                        TodayHero(plans: plans) { words in
                             studyRequest = StudySetupRequest(
                                 title: "今日の分",
                                 sources: [StudySource(name: "今日の分", words: words)]
                             )
                         }
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
 
-                    Section("単語帳") {
-                        ForEach(decks) { deck in
-                            NavigationLink(value: deck) {
-                                DeckRow(deck: deck, plan: DailyPlan.make(for: deck, defaultNewPerDay: newPerDay))
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("フォルダ")
+                                .font(.title3.bold())
+                                .padding(.horizontal, 4)
+                            ForEach(decks) { deck in
+                                NavigationLink(value: deck) {
+                                    FolderCard(deck: deck, plan: DailyPlan.make(for: deck, defaultNewPerDay: newPerDay))
+                                }
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button { editingDeck = deck } label: { Label("フォルダの設定", systemImage: "pencil") }
+                                    Button(role: .destructive) { deletingDeck = deck } label: { Label("削除", systemImage: "trash") }
+                                }
                             }
                         }
-                        .onDelete { offsets in
-                            for i in offsets {
-                                let deck = decks[i]
-                                for w in deck.words { ConfusionStore.removeAll(for: w, in: context) }
-                                context.delete(deck)
-                            }
-                        }
-                    }
 
-                    Section {
                         NavigationLink {
                             ConfusionListView()
                         } label: {
-                            Label("混同ペア", systemImage: "arrow.left.arrow.right")
+                            HStack(spacing: 14) {
+                                Image(systemName: "arrow.left.arrow.right")
+                                    .font(.headline)
+                                    .foregroundStyle(.white)
+                                    .frame(width: 40, height: 40)
+                                    .background(Color.orange.gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("混同ペア").font(.headline)
+                                    Text(confusions.isEmpty ? "間違えた組み合わせがここにたまります" : "\(confusions.count)組")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(14)
+                            .surface()
                         }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 110)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("タンゴ")
             .navigationDestination(for: Deck.self) { deck in
                 DeckDetailView(deck: deck)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNewDeck = true } label: { Image(systemName: "plus") }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                FloatingActionButton(systemImage: "folder.badge.plus", tint: .accentColor, label: "フォルダを追加") {
+                    showNewDeck = true
                 }
+                .padding(.trailing, 20)
+                .padding(.bottom, 12)
             }
             .sheet(isPresented: $showNewDeck) {
                 DeckEditView(deck: nil) { newDeck in
                     path.append(newDeck)
                 }
             }
+            .sheet(item: $editingDeck) { deck in
+                DeckEditView(deck: deck) { _ in }
+            }
             .sheet(isPresented: $showSettings) {
                 SettingsView()
+            }
+            .confirmationDialog("「\(deletingDeck?.name ?? "")」を削除しますか？", isPresented: Binding(
+                get: { deletingDeck != nil },
+                set: { if !$0 { deletingDeck = nil } }
+            ), titleVisibility: .visible) {
+                Button("フォルダと単語を削除", role: .destructive) {
+                    if let deck = deletingDeck {
+                        for w in deck.words { ConfusionStore.removeAll(for: w, in: context) }
+                        context.delete(deck)
+                    }
+                    deletingDeck = nil
+                }
             }
             .studyFlow(request: $studyRequest)
         }
     }
+
+    private var emptyState: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "folder.badge.plus")
+                .font(.system(size: 54, weight: .semibold))
+                .foregroundStyle(Color.accentColor.gradient)
+                .padding(.top, 80)
+            Text("フォルダを作りましょう")
+                .font(.title2.bold())
+            Text("「Lesson 3」「2学期期末」のように、テスト範囲ごとにフォルダを作って単語を集めます。")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Text("右下の ＋ から追加できます")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+    }
 }
 
-private struct TodayCard: View {
+// MARK: - 今日の分
+
+private struct TodayHero: View {
     let plans: [(Deck, DailyPlan)]
     let onStart: ([Word]) -> Void
 
@@ -104,94 +160,131 @@ private struct TodayCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("今日の分")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Label("今日の分", systemImage: "sun.max.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.9))
                 Spacer()
                 if let test = nearestTest {
                     let deck = test.0
                     let days = test.1
-                    Text(days == 0 ? "\(deck.name) 今日テスト" : "\(deck.name) まであと\(days)日")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(days <= 3 ? Color.orange.opacity(0.18) : Color.accentColor.opacity(0.15), in: Capsule())
-                        .foregroundStyle(days <= 3 ? Color.orange : Color.accentColor)
+                    Text(days == 0 ? "\(deck.name) 今日テスト" : "\(deck.name) まで\(days)日")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.white.opacity(0.2), in: Capsule())
                 }
             }
 
             if total == 0 {
-                HStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.title)
-                        .foregroundStyle(.green)
-                    VStack(alignment: .leading) {
-                        Text("今日の分は完了").font(.title3.bold())
-                        Text("単語を追加するか、単語帳から自由に復習できます")
-                            .font(.footnote).foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 40))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("今日の分は完了").font(.title2.bold())
+                        Text("フォルダから自由に復習できます")
+                            .font(.footnote)
+                            .opacity(0.85)
                     }
                 }
+                .foregroundStyle(.white)
             } else {
-                HStack(alignment: .lastTextBaseline, spacing: 4) {
-                    Text("\(total)")
-                        .font(.system(size: 48, weight: .bold, design: .rounded))
-                        .contentTransition(.numericText())
-                    Text("語").font(.title3.bold())
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("復習 \(dueCount)")
-                        Text("新しく \(newCount)")
+                HStack(alignment: .lastTextBaseline) {
+                    HStack(alignment: .lastTextBaseline, spacing: 4) {
+                        Text("\(total)")
+                            .font(.system(size: 56, weight: .heavy, design: .rounded))
+                            .contentTransition(.numericText())
+                        Text("語").font(.title3.bold())
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Label("復習 \(dueCount)", systemImage: "arrow.clockwise")
+                        Label("新しく \(newCount)", systemImage: "sparkles")
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .opacity(0.9)
                 }
+                .foregroundStyle(.white)
+
                 Button {
                     onStart(plans.flatMap { $0.1.words })
                 } label: {
-                    Text("はじめる")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                    HStack {
+                        Image(systemName: "play.fill")
+                        Text("はじめる")
+                    }
+                    .font(.headline)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(.white, in: Capsule())
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
             }
         }
-        .padding(18)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(20)
+        .background(
+            LinearGradient(
+                colors: [Color.accentColor, Color.accentColor.opacity(0.75), Color.purple.opacity(0.85)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+        )
+        .shadow(color: Color.accentColor.opacity(0.3), radius: 18, y: 8)
     }
 }
 
-struct DeckRow: View {
+// MARK: - フォルダのカード
+
+struct FolderCard: View {
     let deck: Deck
     let plan: DailyPlan
 
     var body: some View {
         let total = deck.words.count
         let mastered = deck.words.filter(\.isMastered).count
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(deck.name).font(.headline)
-                Spacer()
-                if plan.count > 0 {
-                    Text("今日 \(plan.count)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+        let color = Palette.color(deck.colorIndex)
+        HStack(spacing: 14) {
+            Image(systemName: "folder.fill")
+                .font(.title3)
+                .foregroundStyle(.white)
+                .frame(width: 46, height: 46)
+                .background(color.gradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(deck.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                HStack(spacing: 8) {
+                    Text("\(total)語")
+                    if let d = SRS.daysUntil(deck.testDate) {
+                        Text(d > 0 ? "テストまで\(d)日" : d == 0 ? "今日テスト" : "テスト終了")
+                            .foregroundStyle(d >= 0 && d <= 3 ? Color.orange : Color.secondary)
+                    }
+                    if plan.count > 0 {
+                        Text("今日 \(plan.count)")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(color)
+                    }
                 }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
-            HStack(spacing: 8) {
-                Text("\(total)語")
-                if let d = SRS.daysUntil(deck.testDate) {
-                    Text(d > 0 ? "テストまで\(d)日" : d == 0 ? "今日テスト" : "テスト終了")
-                        .foregroundStyle(d >= 0 && d <= 3 ? Color.orange : Color.secondary)
-                }
+
+            Spacer(minLength: 0)
+
+            ZStack {
+                ProgressRing(value: total == 0 ? 0 : Double(mastered) / Double(total), color: .green, lineWidth: 5)
+                Text(total == 0 ? "–" : "\(Int((Double(mastered) / Double(total) * 100).rounded()))")
+                    .font(.caption2.weight(.bold).monospacedDigit())
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            ProgressView(value: total == 0 ? 0 : Double(mastered), total: Double(max(total, 1)))
-                .tint(.green)
+            .frame(width: 40, height: 40)
         }
-        .padding(.vertical, 4)
+        .padding(14)
+        .surface()
+        .contentShape(RoundedRectangle(cornerRadius: 22))
     }
 }

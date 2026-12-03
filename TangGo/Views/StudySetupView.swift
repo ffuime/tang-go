@@ -59,127 +59,254 @@ struct StudySetupView: View {
     @Query private var allWords: [Word]
     @AppStorage(Pref.lastMode) private var modeRaw = StudyMode.card.rawValue
     @AppStorage(Pref.lastDirection) private var directionRaw = Direction.enToJa.rawValue
+    @AppStorage(Pref.lastOrder) private var orderRaw = QuestionOrder.shuffle.rawValue
+    @State private var pagedMode: Int?
     @State private var sourceIndex = 0
-    @State private var shuffle = true
-    @State private var limit = 0  // 0 = すべて
+    @State private var countText = ""
+    @FocusState private var countFocused: Bool
 
     private var mode: StudyMode { StudyMode(rawValue: modeRaw) ?? .card }
     private var direction: Direction { Direction(rawValue: directionRaw) ?? .enToJa }
-    private var words: [Word] {
+    private var order: QuestionOrder { QuestionOrder(rawValue: orderRaw) ?? .shuffle }
+
+    private var sourceWords: [Word] {
         guard request.sources.indices.contains(sourceIndex) else { return [] }
-        let w = request.sources[sourceIndex].words
-        return limit > 0 ? Array(w.prefix(limit)) : w
+        return request.sources[sourceIndex].words
+    }
+
+    private var questionCount: Int {
+        let total = sourceWords.count
+        guard total > 0 else { return 0 }
+        guard let n = Int(countText), n > 0 else { return total }
+        return min(n, total)
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                if request.sources.count > 1 {
-                    Section("出題する単語") {
+            ScrollView {
+                VStack(spacing: 20) {
+                    modePager
+                    settings
+                }
+                .padding(.bottom, 20)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle(request.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完了") { countFocused = false }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button(action: start) {
+                    HStack {
+                        Image(systemName: "play.fill")
+                        Text(sourceWords.isEmpty ? "単語がありません" : "\(questionCount)問ではじめる")
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+                .primaryButton()
+                .tint(mode.tint)
+                .disabled(sourceWords.isEmpty || (mode == .choice && allWords.count < 2))
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+            }
+            .onAppear {
+                if let m = request.preferredMode { modeRaw = m.rawValue }
+                pagedMode = modeRaw
+            }
+            .onChange(of: pagedMode) { _, new in
+                if let new, new != modeRaw {
+                    modeRaw = new
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    // MARK: 出題形式（横スクロール）
+
+    private var modePager: some View {
+        VStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 14) {
+                    ForEach(StudyMode.allCases) { m in
+                        ModeCard(mode: m, selected: m == mode)
+                            .containerRelativeFrame(.horizontal) { w, _ in w * 0.72 }
+                            .id(m.rawValue)
+                            .onTapGesture {
+                                withAnimation(.snappy) { pagedMode = m.rawValue }
+                            }
+                            .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                content
+                                    .scaleEffect(phase.isIdentity ? 1 : 0.9)
+                                    .opacity(phase.isIdentity ? 1 : 0.6)
+                            }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, 50, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $pagedMode, anchor: .center)
+            .frame(height: 200)
+
+            HStack(spacing: 7) {
+                ForEach(StudyMode.allCases) { m in
+                    Capsule()
+                        .fill(m == mode ? m.tint : Color(.tertiarySystemFill))
+                        .frame(width: m == mode ? 20 : 7, height: 7)
+                }
+            }
+            .animation(.snappy, value: modeRaw)
+        }
+        .padding(.top, 10)
+    }
+
+    // MARK: 設定リスト
+
+    private var settings: some View {
+        VStack(spacing: 0) {
+            if request.sources.count > 1 {
+                row(icon: "tray.full", title: "範囲") {
+                    Menu {
                         Picker("範囲", selection: $sourceIndex) {
                             ForEach(Array(request.sources.enumerated()), id: \.offset) { i, s in
                                 Text("\(s.name)（\(s.words.count)）").tag(i)
                             }
                         }
-                        .pickerStyle(.inline)
-                        .labelsHidden()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(request.sources[sourceIndex].name)
+                            Image(systemName: "chevron.up.chevron.down").font(.caption)
+                        }
+                        .font(.subheadline.weight(.semibold))
                     }
                 }
+                Divider().padding(.leading, 52)
+            }
 
-                Section("やり方") {
-                    HStack(spacing: 10) {
-                        ForEach(StudyMode.allCases) { m in
-                            ModeButton(mode: m, selected: m == mode) { modeRaw = m.rawValue }
+            row(icon: "number", title: "出題数") {
+                HStack(spacing: 6) {
+                    TextField("\(sourceWords.count)", text: $countText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .font(.body.weight(.semibold).monospacedDigit())
+                        .frame(width: 64)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 8)
+                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                        .focused($countFocused)
+                        .onChange(of: countText) { _, new in
+                            let digits = new.filter(\.isNumber)
+                            if digits != new { countText = digits }
                         }
-                    }
-                    .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-
-                    Picker("向き", selection: $directionRaw) {
-                        ForEach(Direction.allCases) { d in
-                            Text(d.title).tag(d.rawValue)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    Text(hint)
-                        .font(.footnote)
+                    Text("/ \(sourceWords.count)問")
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+            }
+            Divider().padding(.leading, 52)
 
-                Section {
-                    Toggle("順番をシャッフル", isOn: $shuffle)
-                    Picker("問題数", selection: $limit) {
-                        Text("すべて").tag(0)
-                        Text("10問").tag(10)
-                        Text("20問").tag(20)
-                        Text("30問").tag(30)
+            row(icon: "arrow.left.arrow.right", title: "テスト対象") {
+                Picker("テスト対象", selection: $directionRaw) {
+                    ForEach(Direction.allCases) { d in
+                        Text(d.title).tag(d.rawValue)
                     }
                 }
+                .pickerStyle(.segmented)
+                .frame(width: 170)
+                .disabled(!mode.supportsDirection)
             }
-            .navigationTitle(request.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("閉じる") { dismiss() }
+            if !mode.supportsDirection {
+                Text("並び替えは「あ → A」で出題します")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
+            Divider().padding(.leading, 52)
+
+            row(icon: "arrow.up.arrow.down", title: "出題順") {
+                Picker("出題順", selection: $orderRaw) {
+                    ForEach(QuestionOrder.allCases) { o in
+                        Text(o.title).tag(o.rawValue)
+                    }
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    let session = StudySession(words: words, mode: mode, direction: direction, pool: allWords, shuffle: shuffle)
-                    onStart(SessionBox(session))
-                } label: {
-                    Text(words.isEmpty ? "単語がありません" : "\(words.count)語ではじめる")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(words.isEmpty || (mode == .choice && allWords.count < 2))
-                .padding()
-                .background(.bar)
-            }
-            .onAppear {
-                if let m = request.preferredMode { modeRaw = m.rawValue }
+                .pickerStyle(.segmented)
+                .frame(width: 210)
             }
         }
-        .presentationDetents([.medium, .large])
+        .surface()
+        .padding(.horizontal, 16)
     }
 
-    private var hint: String {
-        switch (mode, direction) {
-        case (.card, .enToJa): return "英単語を見て意味を思い出し、タップでめくります。右スワイプ＝わかる、上＝あやしい、左＝わからない。"
-        case (.card, .jaToEn): return "意味を見て英単語を思い出し、タップでめくります。右スワイプ＝わかる、上＝あやしい、左＝わからない。"
-        case (.choice, .enToJa): return "英単語を見て、正しい意味を4つから選びます。混同しやすい単語が選択肢に混ざります。"
-        case (.choice, .jaToEn): return "意味を見て、正しい英単語を4つから選びます。混同しやすい単語が選択肢に混ざります。"
-        case (.spelling, .jaToEn): return "意味を見て英単語をつづります。1〜2文字違いは「惜しい」として区別します。"
-        case (.spelling, .enToJa): return "英単語を見て意味を入力します。登録した意味と違うときは、自分で正誤を決められます。"
+    private func row<Content: View>(icon: String, title: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(mode.tint)
+                .frame(width: 26)
+            Text(title)
+                .font(.subheadline)
+                .lineLimit(1)
+                .fixedSize()
+            Spacer(minLength: 8)
+            content()
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
+
+    private func start() {
+        let ordered = order.apply(sourceWords)
+        let words = Array(ordered.prefix(questionCount))
+        let session = StudySession(words: words, mode: mode, direction: direction, pool: allWords)
+        onStart(SessionBox(session))
     }
 }
 
-private struct ModeButton: View {
+private struct ModeCard: View {
     let mode: StudyMode
     let selected: Bool
-    let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: mode.icon).font(.title3)
-                Text(mode.title).font(.subheadline.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(selected ? Color.accentColor.opacity(0.15) : Color(.tertiarySystemFill))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(selected ? Color.accentColor : .clear, lineWidth: 1.5)
-            )
-            .foregroundStyle(selected ? Color.accentColor : Color.primary)
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: mode.icon)
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 58, height: 58)
+                .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            Spacer(minLength: 0)
+            Text(mode.title)
+                .font(.title3.bold())
+                .foregroundStyle(.white)
+            Text(mode.summary)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.88))
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(.plain)
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(
+            LinearGradient(colors: [mode.tint, mode.tint.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 26, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(.white.opacity(selected ? 0.6 : 0), lineWidth: 2)
+        )
+        .shadow(color: mode.tint.opacity(selected ? 0.35 : 0), radius: 14, y: 6)
     }
 }

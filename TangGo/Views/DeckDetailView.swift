@@ -33,10 +33,16 @@ struct DeckDetailView: View {
     @State private var studyRequest: StudySetupRequest?
     @State private var showMeaning = true
 
+    private var color: Color { Palette.color(deck.colorIndex) }
     private var plan: DailyPlan { DailyPlan.make(for: deck, defaultNewPerDay: newPerDay) }
 
+    /// 登録順（学習の「上から下」もこの順）
+    private var orderedWords: [Word] {
+        deck.words.sorted { $0.createdAt < $1.createdAt }
+    }
+
     private var shownWords: [Word] {
-        var list = deck.words
+        var list = orderedWords
         switch filter {
         case .all: break
         case .notMastered: list = list.filter { !$0.isMastered }
@@ -49,7 +55,7 @@ struct DeckDetailView: View {
             list = list.filter { $0.english.lowercased().contains(q) || $0.meaning.lowercased().contains(q) }
         }
         switch sortKey {
-        case .added: list.sort { $0.createdAt < $1.createdAt }
+        case .added: break
         case .alphabet: list.sort { $0.english.lowercased() < $1.english.lowercased() }
         case .weak: list.sort { weakness($0) > weakness($1) }
         case .due: list.sort { ($0.studied ? $0.nextDue : .distantFuture) < ($1.studied ? $1.nextDue : .distantFuture) }
@@ -68,26 +74,40 @@ struct DeckDetailView: View {
         List {
             Section {
                 summary
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
             }
 
-            Section {
-                if deck.words.isEmpty {
-                    ContentUnavailableView {
-                        Label("単語がありません", systemImage: "text.badge.plus")
-                    } description: {
-                        Text("1語ずつ追加するか、まとめて貼り付けて登録できます。")
-                    } actions: {
-                        HStack {
-                            Button("1語追加") { showAdd = true }.buttonStyle(.bordered)
-                            Button("まとめ登録") { showBulk = true }.buttonStyle(.borderedProminent)
+            if deck.words.isEmpty {
+                Section {
+                    VStack(spacing: 12) {
+                        Image(systemName: "text.badge.plus")
+                            .font(.system(size: 40))
+                            .foregroundStyle(color.gradient)
+                        Text("単語がありません").font(.headline)
+                        Text("右下の ＋ で1語ずつ、または貼り付けてまとめて登録できます。")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button {
+                            showBulk = true
+                        } label: {
+                            Label("まとめ登録", systemImage: "list.bullet.clipboard")
                         }
+                        .secondaryButton()
                     }
-                } else if shownWords.isEmpty {
-                    Text("該当する単語はありません")
-                        .foregroundStyle(.secondary)
-                } else {
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+                    .listRowBackground(Color.clear)
+                }
+            } else {
+                Section {
+                    if shownWords.isEmpty {
+                        Text("該当する単語はありません")
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach(shownWords) { w in
-                        WordRow(word: w, showMeaning: showMeaning)
+                        WordRow(word: w, showMeaning: showMeaning, accent: color)
                             .contentShape(Rectangle())
                             .onTapGesture { editingWord = w }
                             .swipeActions(edge: .trailing) {
@@ -104,19 +124,26 @@ struct DeckDetailView: View {
                                 .tint(.orange)
                             }
                     }
-                }
-            } header: {
-                if !deck.words.isEmpty {
+                } header: {
                     HStack {
                         Text("\(shownWords.count)語")
+                        if filter != .all {
+                            Text("・\(filter.rawValue)")
+                        }
                         Spacer()
-                        Button(showMeaning ? "意味を隠す" : "意味を表示") { showMeaning.toggle() }
-                            .font(.caption)
-                            .textCase(nil)
+                        Button {
+                            withAnimation { showMeaning.toggle() }
+                        } label: {
+                            Label(showMeaning ? "意味を隠す" : "意味を表示", systemImage: showMeaning ? "eye.slash" : "eye")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .textCase(nil)
                     }
                 }
             }
         }
+        .listStyle(.insetGrouped)
+        .contentMargins(.bottom, 100, for: .scrollContent)
         .navigationTitle(deck.name)
         .searchable(text: $search, prompt: "英語・意味で検索")
         .toolbar {
@@ -129,19 +156,34 @@ struct DeckDetailView: View {
                         ForEach(SortKey.allCases) { Text($0.rawValue).tag($0) }
                     }
                 } label: {
-                    Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { showAdd = true } label: { Label("1語追加", systemImage: "plus") }
                     Button { showBulk = true } label: { Label("まとめ登録", systemImage: "list.bullet.clipboard") }
-                    Divider()
-                    Button { showEditDeck = true } label: { Label("単語帳の設定", systemImage: "pencil") }
+                    Button { showEditDeck = true } label: { Label("フォルダの設定", systemImage: "pencil") }
                 } label: {
-                    Image(systemName: "plus.circle")
+                    Image(systemName: "ellipsis")
                 }
             }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if !deck.words.isEmpty {
+                FloatingActionButton(systemImage: "play.fill", tint: .green, label: "学習をはじめる") {
+                    studyRequest = StudySetupRequest(title: deck.name, sources: sources(plan: plan))
+                }
+                .padding(.leading, 20)
+                .padding(.bottom, 12)
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            FloatingActionButton(systemImage: "plus", tint: color, label: "単語を追加") {
+                showAdd = true
+            }
+            .padding(.trailing, 20)
+            .padding(.bottom, 12)
         }
         .sheet(isPresented: $showAdd) { WordEditView(word: nil, deck: deck) }
         .sheet(item: $editingWord) { w in WordEditView(word: w, deck: deck) }
@@ -154,59 +196,68 @@ struct DeckDetailView: View {
         let total = deck.words.count
         let mastered = deck.words.filter(\.isMastered).count
         let p = plan
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        return HStack(spacing: 16) {
+            ZStack {
+                ProgressRing(value: total == 0 ? 0 : Double(mastered) / Double(total), color: .green, lineWidth: 8)
+                VStack(spacing: 0) {
+                    Text("\(mastered)")
+                        .font(.title3.bold().monospacedDigit())
+                    Text("/\(total)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 70, height: 70)
+
+            VStack(alignment: .leading, spacing: 6) {
                 if let d = SRS.daysUntil(deck.testDate), let date = deck.testDate {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(d > 0 ? "テストまで あと\(d)日" : d == 0 ? "今日がテスト" : "テスト終了")
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(d > 0 ? "テストまで\(d)日" : d == 0 ? "今日がテスト" : "テスト終了")
                             .font(.headline)
                             .foregroundStyle(d >= 0 && d <= 3 ? Color.orange : Color.primary)
                         Text(date.shortJP).font(.caption).foregroundStyle(.secondary)
                     }
                 } else {
-                    Button("テスト日を設定") { showEditDeck = true }
-                        .font(.subheadline)
+                    Button {
+                        showEditDeck = true
+                    } label: {
+                        Label("テスト日を設定", systemImage: "calendar.badge.plus")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(color)
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(mastered)/\(total)")
-                        .font(.headline.monospacedDigit())
-                    Text("覚えた").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            ProgressView(value: Double(mastered), total: Double(max(total, 1)))
-                .tint(.green)
-
-            if deck.testDate != nil && total > 0 {
-                Text("1日の新しい単語：\(p.newQuota)語（テスト前日は総復習）")
-                    .font(.caption)
+                Text(p.count > 0 ? "今日の分 \(p.count)語（復習\(p.due.count)・新しく\(p.new.count)）" : "今日の分は完了")
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
+                if deck.testDate != nil && total > 0 {
+                    Text("1日の新しい単語 \(p.newQuota)語・前日は総復習")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
             }
-
-            Button {
-                studyRequest = StudySetupRequest(title: deck.name, sources: sources(plan: p))
-            } label: {
-                Text(p.count > 0 ? "学習する（今日の分 \(p.count)語）" : "学習する")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(total == 0)
+            Spacer(minLength: 0)
         }
-        .padding(.vertical, 4)
+        .padding(16)
+        .surface()
     }
 
     private func sources(plan: DailyPlan) -> [StudySource] {
+        let all = orderedWords
         var list: [StudySource] = []
+        list.append(StudySource(name: "すべて", words: all))
         if plan.count > 0 { list.append(StudySource(name: "今日の分", words: plan.words)) }
-        list.append(StudySource(name: "すべて", words: deck.words))
-        let notMastered = deck.words.filter { !$0.isMastered }
-        if !notMastered.isEmpty { list.append(StudySource(name: "まだ覚えていない", words: notMastered)) }
-        let flagged = deck.words.filter(\.flagged)
+        let notMastered = all.filter { !$0.isMastered }
+        if !notMastered.isEmpty && notMastered.count != all.count {
+            list.append(StudySource(name: "まだ覚えていない", words: notMastered))
+        }
+        let flagged = all.filter(\.flagged)
         if !flagged.isEmpty { list.append(StudySource(name: "苦手マーク", words: flagged)) }
-        let missed = deck.words.filter { $0.wrongCount > 0 || $0.nearMissCount > 0 || $0.hesitantCount > 0 }
+        let missed = all.filter { $0.wrongCount > 0 || $0.nearMissCount > 0 || $0.hesitantCount > 0 }
         if !missed.isEmpty { list.append(StudySource(name: "間違えた・迷った", words: missed)) }
+        if !search.isEmpty || filter != .all {
+            list.append(StudySource(name: "いま表示中の単語", words: shownWords))
+        }
         return list
     }
 }
@@ -214,27 +265,42 @@ struct DeckDetailView: View {
 struct WordRow: View {
     let word: Word
     var showMeaning = true
+    var accent: Color = .accentColor
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
-                    Text(word.english).font(.headline)
-                    if !word.partOfSpeech.isEmpty {
-                        Text(word.partOfSpeech).font(.caption2).foregroundStyle(.secondary)
-                    }
-                    if word.flagged {
-                        Image(systemName: "flag.fill").font(.caption2).foregroundStyle(.orange)
+                    Text(word.english)
+                        .font(.system(.headline, design: .rounded))
+                    if !word.followers.isEmpty {
+                        FollowerChips(followers: word.followers, size: .caption2)
                     }
                 }
-                Text(showMeaning ? word.meaning : "・・・")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                HStack(spacing: 6) {
+                    if !word.partOfSpeech.isEmpty {
+                        Text(word.partOfSpeech)
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    Text(showMeaning ? word.meaning : "タップで確認")
+                        .font(.subheadline)
+                        .foregroundStyle(showMeaning ? .secondary : .tertiary)
+                        .lineLimit(2)
+                }
             }
-            Spacer()
-            LevelDots(level: word.level, studied: word.studied)
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 6) {
+                if word.flagged {
+                    Image(systemName: "flag.fill").font(.caption).foregroundStyle(.orange)
+                }
+                LevelDots(level: word.level, studied: word.studied)
+            }
         }
+        .padding(.vertical, 3)
     }
 }
 
@@ -244,9 +310,9 @@ struct LevelDots: View {
     var body: some View {
         HStack(spacing: 3) {
             ForEach(0..<5, id: \.self) { i in
-                Circle()
+                Capsule()
                     .fill(i < level ? (level >= SRS.masteredLevel ? Color.green : Color.accentColor) : Color(.tertiarySystemFill))
-                    .frame(width: 6, height: 6)
+                    .frame(width: 8, height: 4)
             }
         }
         .opacity(studied ? 1 : 0.5)

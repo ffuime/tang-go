@@ -1,27 +1,57 @@
 import Foundation
 import SwiftData
 import Observation
+import SwiftUI
 
 enum StudyMode: Int, CaseIterable, Identifiable {
     case card = 0
     case choice = 1
     case spelling = 2
+    case arrange = 3
 
     var id: Int { rawValue }
     var title: String {
         switch self {
-        case .card: return "カード"
-        case .choice: return "4択"
+        case .card: return "フラッシュカード"
+        case .choice: return "選択問題"
         case .spelling: return "書き取り"
+        case .arrange: return "並び替え"
+        }
+    }
+    var shortTitle: String {
+        switch self {
+        case .card: return "カード"
+        case .choice: return "選択"
+        case .spelling: return "書き取り"
+        case .arrange: return "並び替え"
         }
     }
     var icon: String {
         switch self {
-        case .card: return "rectangle.on.rectangle.angled"
-        case .choice: return "list.bullet.rectangle"
-        case .spelling: return "pencil.line"
+        case .card: return "rectangle.portrait.on.rectangle.portrait.angled.fill"
+        case .choice: return "square.grid.2x2.fill"
+        case .spelling: return "pencil.and.scribble"
+        case .arrange: return "textformat.abc"
         }
     }
+    var summary: String {
+        switch self {
+        case .card: return "タップでめくって、右スワイプで覚えた、左でまだ、上でスキップ"
+        case .choice: return "4つの中から選ぶ。混同しやすい単語が選択肢に混ざります"
+        case .spelling: return "つづりを入力。1〜2文字違いは「惜しい」として区別"
+        case .arrange: return "バラバラの文字（熟語は単語）をタップして並べる"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .card: return .blue
+        case .choice: return .purple
+        case .spelling: return .orange
+        case .arrange: return .teal
+        }
+    }
+    /// 向きを選べるか（並び替えは あ→A のみ）
+    var supportsDirection: Bool { self != .arrange }
 }
 
 enum Direction: Int, CaseIterable, Identifiable {
@@ -31,8 +61,31 @@ enum Direction: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
     var title: String {
         switch self {
-        case .enToJa: return "英 → 日"
-        case .jaToEn: return "日 → 英"
+        case .enToJa: return "A → あ"
+        case .jaToEn: return "あ → A"
+        }
+    }
+}
+
+enum QuestionOrder: Int, CaseIterable, Identifiable {
+    case shuffle = 0
+    case topDown = 1
+    case bottomUp = 2
+
+    var id: Int { rawValue }
+    var title: String {
+        switch self {
+        case .shuffle: return "シャッフル"
+        case .topDown: return "上から下"
+        case .bottomUp: return "下から上"
+        }
+    }
+
+    func apply(_ words: [Word]) -> [Word] {
+        switch self {
+        case .shuffle: return words.shuffled()
+        case .topDown: return words
+        case .bottomUp: return words.reversed()
         }
     }
 }
@@ -62,9 +115,11 @@ final class StudySession {
     /// 一時的に出すメッセージ
     var toast: String?
 
-    init(words: [Word], mode: StudyMode, direction: Direction, pool: [Word], shuffle: Bool) {
+    private var skipCount: [UUID: Int] = [:]
+
+    init(words: [Word], mode: StudyMode, direction: Direction, pool: [Word]) {
         self.mode = mode
-        self.direction = direction
+        self.direction = mode.supportsDirection ? direction : .jaToEn
         self.pool = pool
         var unique: [Word] = []
         var seen = Set<UUID>()
@@ -72,7 +127,7 @@ final class StudySession {
             seen.insert(w.uid)
             unique.append(w)
         }
-        self.queue = shuffle ? unique.shuffled() : unique
+        self.queue = unique
         self.total = unique.count
     }
 
@@ -103,6 +158,16 @@ final class StudySession {
         index += 1
     }
 
+    /// 記録せずに後回し（1回だけ最後に回す）
+    func skip() {
+        guard let w = current else { return }
+        if skipCount[w.uid, default: 0] < 1 {
+            skipCount[w.uid] = 1
+            queue.append(w)
+        }
+        index += 1
+    }
+
     func showToast(_ text: String) {
         toast = text
         let current = text
@@ -127,6 +192,7 @@ enum Hesitation {
         case .card: return 6
         case .choice: return 7
         case .spelling: return 5 + 0.7 * Double(answer.count)
+        case .arrange: return 6 + 0.8 * Double(answer.count)
         }
     }
 }

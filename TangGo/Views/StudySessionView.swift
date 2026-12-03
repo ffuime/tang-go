@@ -14,24 +14,22 @@ struct StudySessionView: View {
             Group {
                 if let word = session.current {
                     VStack(spacing: 0) {
-                        ProgressView(value: Double(session.answeredCount), total: Double(max(session.total, 1)))
-                            .padding(.horizontal)
-                            .padding(.top, 4)
+                        progressBar
                         question(for: word)
                             .id("\(word.uid)-\(session.index)")
-                            .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                                    removal: .move(edge: .leading).combined(with: .opacity)))
+                            .transition(transition)
                     }
-                    .animation(.snappy(duration: 0.25), value: session.index)
+                    .animation(.snappy(duration: 0.28), value: session.index)
                 } else {
                     ResultView(session: session) { words in
-                        session = StudySession(words: words, mode: session.mode, direction: session.direction, pool: session.pool, shuffle: true)
+                        session = StudySession(words: words.shuffled(), mode: session.mode, direction: session.direction, pool: session.pool)
                     } onClose: {
                         dismiss()
                     }
                 }
             }
-            .navigationTitle(session.isFinished ? "結果" : "\(session.mode.title)・\(session.direction.title)")
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle(session.isFinished ? "結果" : session.mode.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !session.isFinished {
@@ -42,6 +40,7 @@ struct StudySessionView: View {
                         Text("\(session.answeredCount)/\(session.total)")
                             .font(.subheadline.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
                     }
                 }
             }
@@ -49,15 +48,38 @@ struct StudySessionView: View {
                 if let t = session.toast {
                     Text(t)
                         .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding(.top, 8)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .glassCapsule()
+                        .padding(.top, 10)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
             .animation(.easeOut(duration: 0.2), value: session.toast)
         }
+    }
+
+    private var progressBar: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color(.tertiarySystemFill))
+                Capsule()
+                    .fill(session.mode.tint.gradient)
+                    .frame(width: geo.size.width * CGFloat(session.answeredCount) / CGFloat(max(session.total, 1)))
+            }
+        }
+        .frame(height: 6)
+        .padding(.horizontal, 20)
+        .padding(.top, 6)
+        .animation(.snappy, value: session.answeredCount)
+    }
+
+    private var transition: AnyTransition {
+        if session.mode == .card {
+            return .asymmetric(insertion: .scale(scale: 0.94).combined(with: .opacity), removal: .opacity)
+        }
+        return .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                           removal: .move(edge: .leading).combined(with: .opacity))
     }
 
     @ViewBuilder
@@ -69,6 +91,8 @@ struct StudySessionView: View {
             ChoiceQuestion(word: word, session: session)
         case .spelling:
             SpellingQuestion(word: word, session: session)
+        case .arrange:
+            ArrangeQuestion(word: word, session: session)
         }
     }
 }
@@ -81,11 +105,11 @@ struct PromptView: View {
     var showSpeaker = true
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             if direction == .enToJa {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     Text(word.english)
-                        .font(.system(size: 36, weight: .bold, design: .rounded))
+                        .font(.system(size: 38, weight: .bold, design: .rounded))
                         .multilineTextAlignment(.center)
                         .minimumScaleFactor(0.5)
                     if showSpeaker { SpeakButton(text: word.english) }
@@ -96,12 +120,15 @@ struct PromptView: View {
                     .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.5)
             }
-            if !word.partOfSpeech.isEmpty {
-                Text(word.partOfSpeech)
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Color(.tertiarySystemFill), in: Capsule())
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                if !word.partOfSpeech.isEmpty {
+                    Text(word.partOfSpeech)
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color(.tertiarySystemFill), in: Capsule())
+                        .foregroundStyle(.secondary)
+                }
+                FollowerChips(followers: word.followers)
             }
         }
     }
@@ -112,8 +139,10 @@ struct SpeakButton: View {
     var body: some View {
         Button { Speaker.shared.speak(text) } label: {
             Image(systemName: "speaker.wave.2.fill")
-                .font(.title3)
+                .font(.headline)
                 .foregroundStyle(Color.accentColor)
+                .frame(width: 38, height: 38)
+                .glassCircle()
         }
         .buttonStyle(.plain)
     }
@@ -122,15 +151,21 @@ struct SpeakButton: View {
 struct AnswerDetail: View {
     let word: Word
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Text(word.english).font(.title2.bold())
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Text(word.english)
+                    .font(.system(.title, design: .rounded).bold())
+                    .multilineTextAlignment(.center)
                 SpeakButton(text: word.english)
             }
-            Text(word.meaning).font(.title3)
+            FollowerChips(followers: word.followers)
+            Text(word.meaning)
+                .font(.title3.weight(.medium))
+                .multilineTextAlignment(.center)
             if !word.example.isEmpty {
                 Text(word.example)
                     .font(.callout)
+                    .italic()
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.top, 2)
@@ -152,159 +187,252 @@ struct FlagToggle: View {
             word.flagged.toggle()
         } label: {
             Label(word.flagged ? "苦手" : "苦手にする", systemImage: word.flagged ? "flag.fill" : "flag")
-                .font(.subheadline)
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(word.flagged ? Color.orange : Color.secondary)
         }
         .buttonStyle(.plain)
     }
 }
 
-// MARK: - カード
+private struct NextButton: View {
+    var title = "次へ"
+    var tint: Color = .accentColor
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+        }
+        .primaryButton()
+        .tint(tint)
+    }
+}
+
+// MARK: - フラッシュカード
 
 struct CardQuestion: View {
     let word: Word
     let session: StudySession
 
+    private enum SwipeResult { case know, notYet, skip }
+
     @AppStorage(Pref.hesitation) private var hesitationOn = true
     @AppStorage(Pref.autoSpeak) private var autoSpeak = false
     @State private var flipped = false
     @State private var start = Date()
-    @State private var revealSeconds: TimeInterval = 0
+    @State private var revealSeconds: TimeInterval?
     @State private var drag: CGSize = .zero
+    @State private var leaving = false
+    @State private var flipCount = 0
+
+    private let cardHeight: CGFloat = 420
 
     var body: some View {
-        VStack(spacing: 20) {
-            Spacer(minLength: 8)
-            card
-                .offset(drag)
-                .rotationEffect(.degrees(Double(drag.width) / 20))
-                .gesture(swipe)
-                .onTapGesture { reveal() }
-                .overlay(alignment: .top) { swipeHint }
-                .padding(.horizontal)
-
-            if flipped {
-                HStack(spacing: 10) {
-                    gradeButton(.forgot, color: .red, icon: "xmark")
-                    gradeButton(.unsure, color: .orange, icon: "questionmark")
-                    gradeButton(.know, color: .green, icon: "checkmark")
+        VStack(spacing: 22) {
+            Spacer(minLength: 0)
+            ZStack {
+                ForEach([2, 1], id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 30, style: .continuous)
+                        .fill(Color(.secondarySystemGroupedBackground))
+                        .frame(height: cardHeight)
+                        .scaleEffect(1 - CGFloat(i) * 0.05)
+                        .offset(y: CGFloat(i) * 14)
+                        .opacity(i == 1 ? 0.7 : 0.4)
+                        .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
                 }
-                .padding(.horizontal)
-            } else {
-                Button { reveal() } label: {
-                    Text("めくる").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
-                }
-                .buttonStyle(.bordered)
-                .padding(.horizontal)
+                card
+                    .offset(drag)
+                    .rotationEffect(.degrees(Double(drag.width) / 18), anchor: .bottom)
+                    .gesture(swipe)
+                    .onTapGesture { flip() }
             }
-            Spacer(minLength: 8)
+            .padding(.horizontal, 24)
+
+            controls
+
+            Text("タップでめくる・右に覚えた／左にまだ／上にスキップ")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+            Spacer(minLength: 0)
         }
+        .sensoryFeedback(.selection, trigger: flipCount)
         .onAppear {
             start = Date()
             if autoSpeak && session.direction == .enToJa { Speaker.shared.speak(word.english) }
         }
     }
 
+    // カード本体（表・裏）
     private var card: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-                .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
-            VStack(spacing: 16) {
-                if flipped {
-                    AnswerDetail(word: word)
-                    FlagToggle(word: word)
-                } else {
+            face {
+                VStack {
+                    HStack {
+                        Text(session.direction.title)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if word.flagged {
+                            Image(systemName: "flag.fill").foregroundStyle(.orange)
+                        }
+                    }
+                    Spacer()
                     PromptView(word: word, direction: session.direction)
-                    Text("タップでめくる")
+                    Spacer()
+                    Label("タップでめくる", systemImage: "hand.tap")
                         .font(.footnote)
                         .foregroundStyle(.tertiary)
                 }
             }
-            .padding(24)
+            .opacity(flipped ? 0 : 1)
+
+            face {
+                VStack {
+                    HStack {
+                        Text("答え")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    Spacer()
+                    AnswerDetail(word: word)
+                    Spacer()
+                    FlagToggle(word: word)
+                }
+            }
+            .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
+            .opacity(flipped ? 1 : 0)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 360)
+        .rotation3DEffect(.degrees(flipped ? 180 : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
+        .overlay(alignment: .top) { stamp }
     }
 
+    private func face<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .padding(24)
+            .frame(maxWidth: .infinity)
+            .frame(height: cardHeight)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.07), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.14), radius: 22, y: 12)
+    }
+
+    // スワイプ中に出るはんこ
     @ViewBuilder
-    private var swipeHint: some View {
-        if flipped && (abs(drag.width) > 30 || drag.height < -30) {
-            let g = gradeFor(drag)
-            Text(g?.label ?? "")
-                .font(.headline)
-                .padding(.horizontal, 14).padding(.vertical, 6)
-                .background(color(for: g).opacity(0.9), in: Capsule())
-                .foregroundStyle(.white)
-                .padding(.top, 14)
+    private var stamp: some View {
+        if let r = result(for: drag) {
+            let (text, color, angle, align): (String, Color, Double, Alignment) = {
+                switch r {
+                case .know: return ("覚えた", .green, -12, .topLeading)
+                case .notYet: return ("まだ", .red, 12, .topTrailing)
+                case .skip: return ("スキップ", .gray, 0, .top)
+                }
+            }()
+            Text(text)
+                .font(.system(size: 30, weight: .heavy, design: .rounded))
+                .foregroundStyle(color)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(color, lineWidth: 4))
+                .rotationEffect(.degrees(angle))
+                .opacity(min(1, Double(max(abs(drag.width), abs(drag.height))) / 120))
+                .padding(28)
+                .frame(maxWidth: .infinity, alignment: align)
         }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 30) {
+            controlButton("xmark", tint: .red, size: 66) { fly(.notYet) }
+                .accessibilityLabel("まだ")
+            controlButton("arrow.up", tint: nil, size: 52) { fly(.skip) }
+                .accessibilityLabel("スキップ")
+            controlButton("checkmark", tint: .green, size: 66) { fly(.know) }
+                .accessibilityLabel("覚えた")
+        }
+    }
+
+    private func controlButton(_ icon: String, tint: Color?, size: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: size * 0.36, weight: .bold))
+                .foregroundStyle(tint == nil ? Color.secondary : Color.white)
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassCircle(tint: tint)
+        .disabled(leaving)
     }
 
     private var swipe: some Gesture {
-        DragGesture()
+        DragGesture(minimumDistance: 12)
             .onChanged { v in
-                guard flipped else { return }
+                guard !leaving else { return }
                 drag = v.translation
             }
             .onEnded { v in
-                guard flipped else { return }
-                if let g = gradeFor(v.translation) {
-                    answer(g)
+                guard !leaving else { return }
+                let predicted = v.predictedEndTranslation
+                if let r = result(for: v.translation) ?? result(for: CGSize(width: predicted.width * 0.5, height: predicted.height * 0.5)) {
+                    fly(r)
                 } else {
-                    withAnimation(.spring) { drag = .zero }
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { drag = .zero }
                 }
             }
     }
 
-    private func gradeFor(_ t: CGSize) -> Grade? {
-        if t.height < -100 && abs(t.width) < 100 { return .unsure }
-        if t.width > 100 { return .know }
-        if t.width < -100 { return .forgot }
+    private func result(for t: CGSize) -> SwipeResult? {
+        if t.height < -110 && abs(t.width) < abs(t.height) { return .skip }
+        if t.width > 110 { return .know }
+        if t.width < -110 { return .notYet }
         return nil
     }
 
-    private func color(for g: Grade?) -> Color {
-        guard let g else { return .gray }
-        switch g {
-        case .know: return .green
-        case .unsure: return .orange
-        case .forgot: return .red
+    private func flip() {
+        guard !leaving else { return }
+        if !flipped && revealSeconds == nil {
+            revealSeconds = Date().timeIntervalSince(start)
+            if autoSpeak && session.direction == .jaToEn { Speaker.shared.speak(word.english) }
         }
+        flipCount += 1
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { flipped.toggle() }
     }
 
-    private func gradeButton(_ g: Grade, color: Color, icon: String) -> some View {
-        Button { answer(g) } label: {
-            VStack(spacing: 4) {
-                Image(systemName: icon).font(.headline)
-                Text(g.label).font(.caption.weight(.semibold))
+    private func fly(_ r: SwipeResult) {
+        guard !leaving else { return }
+        leaving = true
+        let target: CGSize
+        switch r {
+        case .know: target = CGSize(width: 700, height: drag.height + 40)
+        case .notYet: target = CGSize(width: -700, height: drag.height + 40)
+        case .skip: target = CGSize(width: drag.width, height: -1000)
+        }
+        withAnimation(.easeIn(duration: 0.24)) { drag = target }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { commit(r) }
+    }
+
+    private func commit(_ r: SwipeResult) {
+        switch r {
+        case .skip:
+            session.skip()
+        case .notYet:
+            session.answer(.forgot)
+        case .know:
+            let seconds = revealSeconds ?? Date().timeIntervalSince(start)
+            if hesitationOn && seconds > Hesitation.limit(mode: .card, answer: word.english) {
+                session.showToast("思い出すのに時間がかかったので「あやしい」に")
+                session.answer(.unsure, hesitated: true)
+            } else {
+                session.answer(.know)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
         }
-        .buttonStyle(.bordered)
-        .tint(color)
-    }
-
-    private func reveal() {
-        guard !flipped else { return }
-        revealSeconds = Date().timeIntervalSince(start)
-        withAnimation(.easeInOut(duration: 0.2)) { flipped = true }
-        if autoSpeak && session.direction == .jaToEn { Speaker.shared.speak(word.english) }
-    }
-
-    private func answer(_ g: Grade) {
-        var grade = g
-        var hesitated = false
-        if hesitationOn, g == .know, revealSeconds > Hesitation.limit(mode: .card, answer: word.english) {
-            grade = .unsure
-            hesitated = true
-            session.showToast("思い出すのに時間がかかったので「あやしい」に")
-        }
-        session.answer(grade, hesitated: hesitated)
     }
 }
 
-// MARK: - 4択
+// MARK: - 選択問題
 
 struct ChoiceQuestion: View {
     let word: Word
@@ -321,51 +449,64 @@ struct ChoiceQuestion: View {
     private var isCorrect: Bool { selected == word.uid }
 
     var body: some View {
-        VStack(spacing: 18) {
-            Spacer(minLength: 8)
-            PromptView(word: word, direction: session.direction)
-                .padding(.horizontal)
-            Spacer(minLength: 8)
+        ScrollView {
+            VStack(spacing: 22) {
+                PromptView(word: word, direction: session.direction)
+                    .padding(.horizontal)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 36)
+                    .surface(28)
+                    .padding(.horizontal)
+                    .padding(.top, 16)
 
-            VStack(spacing: 10) {
-                ForEach(options, id: \.uid) { opt in
-                    Button { choose(opt) } label: {
-                        HStack {
-                            Text(label(for: opt))
-                                .multilineTextAlignment(.leading)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if answered && opt.uid == word.uid {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                            } else if answered && opt.uid == selected {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
-                            }
-                        }
-                        .font(.body.weight(.medium))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
-                        .background(background(for: opt), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(answered)
-                }
-            }
-            .padding(.horizontal)
-
-            if answered && !isCorrect {
                 VStack(spacing: 10) {
-                    AnswerDetail(word: word)
-                    FlagToggle(word: word)
-                    Button {
-                        session.answer(.forgot)
-                    } label: {
-                        Text("次へ").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                    ForEach(Array(options.enumerated()), id: \.element.uid) { i, opt in
+                        Button { choose(opt) } label: {
+                            HStack(spacing: 12) {
+                                Text(["A", "B", "C", "D"][min(i, 3)])
+                                    .font(.subheadline.weight(.bold).monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 28, height: 28)
+                                    .background(Color(.tertiarySystemFill), in: Circle())
+                                Text(label(for: opt))
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if answered && opt.uid == word.uid {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                } else if answered && opt.uid == selected {
+                                    Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+                                }
+                            }
+                            .font(.body.weight(.medium))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 14)
+                            .background(background(for: opt), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .strokeBorder(border(for: opt), lineWidth: 2)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(answered)
                     }
-                    .buttonStyle(.borderedProminent)
                 }
                 .padding(.horizontal)
-                .transition(.opacity)
+
+                if answered && !isCorrect {
+                    VStack(spacing: 14) {
+                        AnswerDetail(word: word)
+                        FlagToggle(word: word)
+                        NextButton { session.answer(.forgot) }
+                    }
+                    .padding(.horizontal)
+                    .transition(.opacity)
+                }
             }
-            Spacer(minLength: 8)
+            .padding(.bottom, 30)
+        }
+        .sensoryFeedback(trigger: selected) { _, new in
+            guard let new else { return nil }
+            return new == word.uid ? .success : .error
         }
         .onAppear {
             start = Date()
@@ -380,9 +521,16 @@ struct ChoiceQuestion: View {
 
     private func background(for opt: Word) -> Color {
         guard answered else { return Color(.secondarySystemGroupedBackground) }
-        if opt.uid == word.uid { return Color.green.opacity(0.18) }
-        if opt.uid == selected { return Color.red.opacity(0.18) }
+        if opt.uid == word.uid { return Color.green.opacity(0.15) }
+        if opt.uid == selected { return Color.red.opacity(0.15) }
         return Color(.secondarySystemGroupedBackground)
+    }
+
+    private func border(for opt: Word) -> Color {
+        guard answered else { return .clear }
+        if opt.uid == word.uid { return .green }
+        if opt.uid == selected { return .red }
+        return .clear
     }
 
     private func choose(_ opt: Word) {
@@ -402,7 +550,7 @@ struct ChoiceQuestion: View {
         }
     }
 
-    /// 正解＋混同ペア＋同じ単語帳＋その他から4つ
+    /// 正解＋混同ペア＋つづりが似た単語＋同じフォルダ＋その他から4つ
     private func makeOptions() -> [Word] {
         var result: [Word] = [word]
         var usedLabels: Set<String> = [label(for: word)]
@@ -419,7 +567,6 @@ struct ChoiceQuestion: View {
         for id in ConfusionStore.partners(of: word, in: context).prefix(2) {
             if let w = byID[id] { add(w) }
         }
-        // つづりが似ている単語（日→英のとき効く）
         if session.direction == .jaToEn {
             let target = TextUtils.normalizeEnglish(word.english)
             let similar = session.pool
@@ -447,7 +594,7 @@ struct SpellingQuestion: View {
         case correct(slow: Bool)
         case nearMiss
         case wrong(confusedWith: Word?)
-        case selfCheck   // 英→日で自動判定できないとき
+        case selfCheck   // A→あ で自動判定できないとき
     }
 
     @Environment(\.modelContext) private var context
@@ -464,25 +611,40 @@ struct SpellingQuestion: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
-                PromptView(word: word, direction: session.direction, showSpeaker: true)
-                    .padding(.top, 30)
-
-                if isJaToEn && hintLevel > 0 && outcome == nil {
-                    Text(hintText)
-                        .font(.title3.monospaced())
-                        .foregroundStyle(.secondary)
+                VStack(spacing: 10) {
+                    PromptView(word: word, direction: session.direction)
+                    if isJaToEn && !word.followers.isEmpty {
+                        Text("＋の部分は書かなくてOK")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if isJaToEn && hintLevel > 0 && outcome == nil {
+                        Text(hintText)
+                            .font(.title3.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
                 }
+                .padding(.horizontal)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 30)
+                .surface(28)
+                .padding(.horizontal)
+                .padding(.top, 16)
 
-                TextField(isJaToEn ? "英単語を入力" : "意味を入力", text: $text)
-                    .font(.title2)
+                TextField(isJaToEn ? "英語を入力" : "意味を入力", text: $text)
+                    .font(.system(.title2, design: .rounded).weight(.semibold))
                     .multilineTextAlignment(.center)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(isJaToEn ? .asciiCapable : .default)
                     .submitLabel(.done)
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 16)
                     .padding(.horizontal)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .surface(18)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(focused ? session.mode.tint : .clear, lineWidth: 2)
+                    )
                     .focused($focused)
                     .disabled(outcome != nil)
                     .onSubmit { submit() }
@@ -495,24 +657,25 @@ struct SpellingQuestion: View {
                 } else {
                     HStack(spacing: 10) {
                         Button {
-                            outcome = .wrong(confusedWith: nil)
+                            withAnimation { outcome = .wrong(confusedWith: nil) }
                         } label: {
                             Text("わからない").frame(maxWidth: .infinity).padding(.vertical, 6)
                         }
-                        .buttonStyle(.bordered)
+                        .secondaryButton()
                         if isJaToEn {
                             Button {
                                 hintLevel = min(hintLevel + 1, 2)
                             } label: {
                                 Text("ヒント").frame(maxWidth: .infinity).padding(.vertical, 6)
                             }
-                            .buttonStyle(.bordered)
+                            .secondaryButton()
                             .disabled(hintLevel >= 2)
                         }
                         Button { submit() } label: {
                             Text("答える").frame(maxWidth: .infinity).padding(.vertical, 6)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .primaryButton()
+                        .tint(session.mode.tint)
                         .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                     .padding(.horizontal)
@@ -520,7 +683,6 @@ struct SpellingQuestion: View {
             }
             .padding(.bottom, 30)
         }
-        .scrollDismissesKeyboard(.never)
         .onAppear {
             start = Date()
             if autoSpeak && !isJaToEn { Speaker.shared.speak(word.english) }
@@ -546,13 +708,13 @@ struct SpellingQuestion: View {
 
         withAnimation(.easeOut(duration: 0.15)) {
             if isJaToEn {
-                if TextUtils.normalizeEnglish(typed) == TextUtils.normalizeEnglish(word.english) {
+                let t = TextUtils.normalizeEnglish(typed)
+                if TextUtils.acceptableSpellings(for: word).contains(t) {
                     let slow = hesitationOn && elapsed > Hesitation.limit(mode: .spelling, answer: word.english)
                     outcome = .correct(slow: slow || hintLevel > 0)
                 } else if TextUtils.isNearMiss(typed: typed, answer: word.english) {
                     outcome = .nearMiss
                 } else {
-                    let t = TextUtils.normalizeEnglish(typed)
                     let other = session.pool.first { $0.uid != word.uid && TextUtils.normalizeEnglish($0.english) == t }
                     if let other { ConfusionStore.record(word, other, in: context) }
                     outcome = .wrong(confusedWith: other)
@@ -596,7 +758,7 @@ struct SpellingQuestion: View {
                     .strikethrough()
                 AnswerDetail(word: word)
                 FlagToggle(word: word)
-                nextButton { session.answer(.unsure, nearMiss: true, requeue: true) }
+                NextButton { session.answer(.unsure, nearMiss: true, requeue: true) }
 
             case .wrong(let other):
                 Label("不正解", systemImage: "xmark.circle.fill")
@@ -613,7 +775,7 @@ struct SpellingQuestion: View {
                 }
                 AnswerDetail(word: word)
                 FlagToggle(word: word)
-                nextButton { session.answer(.forgot) }
+                NextButton { session.answer(.forgot) }
 
             case .selfCheck:
                 Text("登録した意味")
@@ -625,30 +787,199 @@ struct SpellingQuestion: View {
                 Text("合っていましたか？")
                     .font(.headline)
                 HStack(spacing: 10) {
-                    Button {
-                        session.answer(.forgot)
-                    } label: {
-                        Text("まちがい").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    Button {
-                        session.answer(.know)
-                    } label: {
-                        Text("合ってた").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(.green)
+                    NextButton(title: "まちがい", tint: .red) { session.answer(.forgot) }
+                    NextButton(title: "合ってた", tint: .green) { session.answer(.know) }
                 }
             }
         }
     }
+}
 
-    private func nextButton(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text("次へ").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+// MARK: - 並び替え
+
+struct ArrangeQuestion: View {
+    let word: Word
+    let session: StudySession
+
+    private struct Tile: Identifiable, Equatable {
+        let id: Int
+        let text: String
+    }
+
+    @AppStorage(Pref.hesitation) private var hesitationOn = true
+    @AppStorage(Pref.autoSpeak) private var autoSpeak = false
+    @State private var tiles: [Tile] = []
+    @State private var placed: [Int] = []
+    @State private var separator = ""
+    @State private var result: Bool?
+    @State private var start = Date()
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 22) {
+                VStack(spacing: 10) {
+                    PromptView(word: word, direction: .jaToEn)
+                    if !word.followers.isEmpty {
+                        Text("＋の部分は並べなくてOK")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 30)
+                .surface(28)
+                .padding(.horizontal)
+                .padding(.top, 16)
+
+                // 並べた答え
+                FlowLayout(spacing: separator.isEmpty ? 4 : 8) {
+                    ForEach(placed, id: \.self) { id in
+                        if let t = tiles.first(where: { $0.id == id }) {
+                            tileView(t.text, filled: true)
+                                .onTapGesture { remove(id) }
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .padding(14)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(answerBorder, style: StrokeStyle(lineWidth: 2, dash: result == nil ? [6, 4] : []))
+                )
+                .overlay {
+                    if placed.isEmpty {
+                        Text("下の文字をタップして並べよう")
+                            .font(.subheadline)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(.horizontal)
+
+                if let result {
+                    if result {
+                        Label("正解！", systemImage: "checkmark.circle.fill")
+                            .font(.title3.bold())
+                            .foregroundStyle(.green)
+                    } else {
+                        VStack(spacing: 14) {
+                            Label("不正解", systemImage: "xmark.circle.fill")
+                                .font(.title3.bold())
+                                .foregroundStyle(.red)
+                            AnswerDetail(word: word)
+                            FlagToggle(word: word)
+                            HStack(spacing: 10) {
+                                Button {
+                                    withAnimation { placed = []; self.result = nil }
+                                } label: {
+                                    Text("もう一度並べる").frame(maxWidth: .infinity).padding(.vertical, 6)
+                                }
+                                .secondaryButton()
+                                NextButton { session.answer(.forgot) }
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+                } else {
+                    // 並べる前の文字
+                    FlowLayout(spacing: 8) {
+                        ForEach(tiles) { t in
+                            let used = placed.contains(t.id)
+                            tileView(t.text, filled: false)
+                                .opacity(used ? 0.15 : 1)
+                                .onTapGesture { if !used { place(t.id) } }
+                        }
+                    }
+                    .padding(.horizontal)
+
+                    HStack(spacing: 10) {
+                        Button {
+                            withAnimation(.snappy) { placed = [] }
+                        } label: {
+                            Label("リセット", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity).padding(.vertical, 6)
+                        }
+                        .secondaryButton()
+                        .disabled(placed.isEmpty)
+                        Button {
+                            withAnimation { result = false }
+                        } label: {
+                            Text("わからない").frame(maxWidth: .infinity).padding(.vertical, 6)
+                        }
+                        .secondaryButton()
+                    }
+                    .padding(.horizontal)
+                }
+            }
+            .padding(.bottom, 30)
         }
-        .buttonStyle(.borderedProminent)
+        .sensoryFeedback(.selection, trigger: placed.count)
+        .onAppear(perform: setup)
+    }
+
+    private var answerBorder: Color {
+        switch result {
+        case .some(true): return .green
+        case .some(false): return .red
+        case .none: return session.mode.tint.opacity(0.5)
+        }
+    }
+
+    private func tileView(_ text: String, filled: Bool) -> some View {
+        Text(text)
+            .font(.system(.title3, design: .rounded).weight(.bold))
+            .frame(minWidth: 26)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .foregroundStyle(filled ? Color.white : Color.primary)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(filled ? AnyShapeStyle(session.mode.tint.gradient) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)))
+            )
+            .shadow(color: .black.opacity(filled ? 0 : 0.1), radius: 3, y: 2)
+            .contentShape(Rectangle())
+    }
+
+    private func setup() {
+        guard tiles.isEmpty else { return }
+        start = Date()
+        let (tokens, sep) = TextUtils.arrangeTokens(word.english)
+        separator = sep
+        var order = Array(tokens.indices)
+        if order.count > 1 {
+            for _ in 0..<10 {
+                order.shuffle()
+                if order != Array(tokens.indices) { break }
+            }
+        }
+        tiles = order.map { Tile(id: $0, text: tokens[$0]) }
+    }
+
+    private func place(_ id: Int) {
+        guard result == nil else { return }
+        withAnimation(.snappy(duration: 0.2)) { placed.append(id) }
+        if placed.count == tiles.count { check() }
+    }
+
+    private func remove(_ id: Int) {
+        guard result == nil else { return }
+        withAnimation(.snappy(duration: 0.2)) { placed.removeAll { $0 == id } }
+    }
+
+    private func check() {
+        let built = placed.compactMap { id in tiles.first { $0.id == id }?.text }.joined(separator: separator)
+        let ok = TextUtils.normalizeEnglish(built) == TextUtils.normalizeEnglish(word.english)
+        let elapsed = Date().timeIntervalSince(start)
+        withAnimation(.easeOut(duration: 0.2)) { result = ok }
+        if ok {
+            let slow = hesitationOn && elapsed > Hesitation.limit(mode: .arrange, answer: word.english)
+            if slow { session.showToast("正解！でも迷ったので「あやしい」に") }
+            if autoSpeak { Speaker.shared.speak(word.english) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (slow ? 1.1 : 0.8)) {
+                session.answer(slow ? .unsure : .know, hesitated: slow)
+            }
+        }
     }
 }
 

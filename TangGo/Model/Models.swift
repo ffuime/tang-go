@@ -8,12 +8,15 @@ final class Deck {
     var createdAt: Date = Date()
     /// テスト日（あれば逆算ノルマに使う）
     var testDate: Date?
+    /// フォルダの色（Palette の番号）
+    var colorIndex: Int = 0
     @Relationship(deleteRule: .cascade, inverse: \Word.deck)
     var words: [Word] = []
 
-    init(name: String, testDate: Date? = nil) {
+    init(name: String, testDate: Date? = nil, colorIndex: Int = 0) {
         self.name = name
         self.testDate = testDate
+        self.colorIndex = colorIndex
         self.createdAt = Date()
     }
 }
@@ -27,6 +30,8 @@ final class Word {
     var partOfSpeech: String = ""
     var example: String = ""
     var memo: String = ""
+    /// 後ろに続く語（例：have to → do）。書き取りでは書かなくてよい
+    var followers: [String] = []
     var createdAt: Date = Date()
 
     /// 苦手マーク
