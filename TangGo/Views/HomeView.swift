@@ -198,6 +198,8 @@ struct HomeView: View {
         }
         .buttonStyle(.plain)
         .disabled(editMode.isEditing)
+        // 行の横スワイプ（学習・削除など）をサイドバーより優先する
+        .sidebarSwipeExcluded()
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
