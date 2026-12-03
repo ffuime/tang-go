@@ -178,7 +178,12 @@ struct TestImportView: View {
         var n = 0
         for s in payload.test.subjects where selected.contains(s.name) {
             let date = TestRangePayload.date(s.date) ?? TestRangePayload.date(payload.test.date)
-            var lines = (s.items ?? []).map { ($0.done == true ? "☑ " : "☐ ") + ($0.star == true ? "★" : "") + $0.text }
+            var lines: [String] = []
+            for item in s.items ?? [] {
+                let mark: String = item.done == true ? "☑ " : "☐ "
+                let star: String = item.star == true ? "★" : ""
+                lines.append(mark + star + item.text)
+            }
             if let note = s.note, !note.isEmpty { lines.insert("※ " + note.replacingOccurrences(of: "\n", with: " "), at: 0) }
             let range = lines.joined(separator: "\n")
             if let d = existingDeck(s) {
