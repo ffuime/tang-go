@@ -16,7 +16,7 @@ struct RootView: View {
     @State private var importPayload: TestRangePayload?
 
     var body: some View {
-        HomeView()
+        AppContainer()
             .tint(Theme.shared.accent)
             .dynamicTypeSize(Theme.shared.dynamicType)
             .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)

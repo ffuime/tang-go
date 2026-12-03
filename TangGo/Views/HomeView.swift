@@ -122,6 +122,9 @@ struct HomeView: View {
                     .modifier(ZoomDestination(id: deck.persistentModelID, ns: zoomNS))
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    SidebarButton()
+                }
                 if editMode.isEditing {
                     ToolbarItem(placement: .confirmationAction) {
                         ConfirmToolbarButton(label: "完了") { withAnimation { editMode = .inactive } }
