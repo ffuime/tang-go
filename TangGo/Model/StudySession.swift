@@ -141,6 +141,7 @@ final class StudySession {
 
         if !answeredIDs.contains(w.uid) {
             answeredIDs.insert(w.uid)
+            Streak.markToday()
             SRS.apply(grade, to: w)
             if nearMiss { w.nearMissCount += 1 }
             results.append(AnswerRecord(word: w, grade: grade, nearMiss: nearMiss, hesitated: hesitated))

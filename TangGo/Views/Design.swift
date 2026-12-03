@@ -97,25 +97,107 @@ struct FloatingActionButton: View {
     let systemImage: String
     let tint: Color
     let label: String
+    /// 長押ししたときの動作（任意）
+    var longPressImage: String? = nil
+    var onLongPress: (() -> Void)? = nil
     let action: () -> Void
 
     @State private var tapped = 0
+    @State private var longPressed = 0
+    @State private var pressing = false
 
     var body: some View {
-        Button {
-            tapped += 1
-            action()
-        } label: {
+        ZStack(alignment: .topTrailing) {
             Image(systemName: systemImage)
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 66, height: 66)
                 .contentShape(Circle())
+                .glassCircle(tint: tint)
+                .scaleEffect(pressing ? 0.9 : 1)
+                .animation(.spring(response: 0.25, dampingFraction: 0.6), value: pressing)
+
+            if let longPressImage, onLongPress != nil {
+                // 長押しできることを示す小さなバッジ
+                Image(systemName: longPressImage)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(tint)
+                    .frame(width: 22, height: 22)
+                    .background(Color(.systemBackground), in: Circle())
+                    .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                    .offset(x: 2, y: -2)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onTapGesture {
+            tapped += 1
+            action()
+        }
+        .onLongPressGesture(minimumDuration: 0.45, perform: {
+            guard let onLongPress else { return }
+            longPressed += 1
+            onLongPress()
+        }, onPressingChanged: { pressing = $0 })
+        .sensoryFeedback(.impact(weight: .medium), trigger: tapped)
+        .sensoryFeedback(.impact(weight: .heavy), trigger: longPressed)
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { action() }
+    }
+}
+
+// MARK: - キーボードの上のツールバー（メモアプリ風）
+
+struct KeyboardAccessoryBar<Chips: View>: View {
+    let onDismiss: () -> Void
+    @ViewBuilder var chips: () -> Chips
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    chips()
+                }
+                .padding(.horizontal, 10)
+            }
+            .frame(height: 46)
+            .glassCapsule()
+
+            Button(action: onDismiss) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 46, height: 46)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .glassCircle()
+            .accessibilityLabel("キーボードを閉じる")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
+}
+
+struct BarChip: View {
+    let text: String
+    let selected: Bool
+    var tint: Color = .accentColor
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(text)
+                .font(.subheadline.weight(.semibold))
+                .italic(text.allSatisfy(\.isASCII))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(selected ? AnyShapeStyle(tint) : AnyShapeStyle(Color.primary.opacity(0.07)), in: Capsule())
+                .foregroundStyle(selected ? Color.white : Color.primary)
         }
         .buttonStyle(.plain)
-        .glassCircle(tint: tint)
-        .sensoryFeedback(.impact(weight: .medium), trigger: tapped)
-        .accessibilityLabel(label)
+        .sensoryFeedback(.selection, trigger: selected)
     }
 }
 

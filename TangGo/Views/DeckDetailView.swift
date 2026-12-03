@@ -170,8 +170,16 @@ struct DeckDetailView: View {
         }
         .overlay(alignment: .bottomLeading) {
             if !deck.words.isEmpty {
-                FloatingActionButton(systemImage: "play.fill", tint: .green, label: "学習をはじめる") {
-                    studyRequest = StudySetupRequest(title: deck.name, sources: sources(plan: plan))
+                FloatingActionButton(
+                    systemImage: "play.fill",
+                    tint: .green,
+                    label: "学習をはじめる（長押しで前回の設定）",
+                    longPressImage: "clock.arrow.circlepath",
+                    onLongPress: {
+                        studyRequest = StudySetupRequest(title: deck.name, sources: studySources, quickStart: true)
+                    }
+                ) {
+                    studyRequest = StudySetupRequest(title: deck.name, sources: studySources)
                 }
                 .padding(.leading, 20)
                 .padding(.bottom, 12)
@@ -179,7 +187,13 @@ struct DeckDetailView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            FloatingActionButton(systemImage: "plus", tint: color, label: "単語を追加") {
+            FloatingActionButton(
+                systemImage: "plus",
+                tint: color,
+                label: "単語を追加（長押しでまとめ登録）",
+                longPressImage: "list.bullet",
+                onLongPress: { showBulk = true }
+            ) {
                 showAdd = true
             }
             .padding(.trailing, 20)
@@ -242,23 +256,9 @@ struct DeckDetailView: View {
         .surface()
     }
 
-    private func sources(plan: DailyPlan) -> [StudySource] {
-        let all = orderedWords
-        var list: [StudySource] = []
-        list.append(StudySource(name: "すべて", words: all))
-        if plan.count > 0 { list.append(StudySource(name: "今日の分", words: plan.words)) }
-        let notMastered = all.filter { !$0.isMastered }
-        if !notMastered.isEmpty && notMastered.count != all.count {
-            list.append(StudySource(name: "まだ覚えていない", words: notMastered))
-        }
-        let flagged = all.filter(\.flagged)
-        if !flagged.isEmpty { list.append(StudySource(name: "苦手マーク", words: flagged)) }
-        let missed = all.filter { $0.wrongCount > 0 || $0.nearMissCount > 0 || $0.hesitantCount > 0 }
-        if !missed.isEmpty { list.append(StudySource(name: "間違えた・迷った", words: missed)) }
-        if !search.isEmpty || filter != .all {
-            list.append(StudySource(name: "いま表示中の単語", words: shownWords))
-        }
-        return list
+    private var studySources: [StudySource] {
+        let extra = (!search.isEmpty || filter != .all) ? StudySource(name: "いま表示中の単語", words: shownWords) : nil
+        return StudySources.make(for: deck, newPerDay: newPerDay, extra: extra)
     }
 }
 

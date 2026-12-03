@@ -12,6 +12,59 @@ struct StudySetupRequest: Identifiable {
     let title: String
     let sources: [StudySource]
     var preferredMode: StudyMode? = nil
+    /// true なら設定シートを出さず、前回の設定ですぐ始める
+    var quickStart = false
+}
+
+/// フォルダから出題範囲の候補を作る
+enum StudySources {
+    static func make(for deck: Deck, newPerDay: Int, extra: StudySource? = nil) -> [StudySource] {
+        let all = deck.words.sorted { $0.createdAt < $1.createdAt }
+        let plan = DailyPlan.make(for: deck, defaultNewPerDay: newPerDay)
+        var list: [StudySource] = [StudySource(name: "すべて", words: all)]
+        if plan.count > 0 { list.append(StudySource(name: "今日の分", words: plan.words)) }
+        let notMastered = all.filter { !$0.isMastered }
+        if !notMastered.isEmpty && notMastered.count != all.count {
+            list.append(StudySource(name: "まだ覚えていない", words: notMastered))
+        }
+        let flagged = all.filter(\.flagged)
+        if !flagged.isEmpty { list.append(StudySource(name: "苦手マーク", words: flagged)) }
+        let missed = all.filter { $0.wrongCount > 0 || $0.nearMissCount > 0 || $0.hesitantCount > 0 }
+        if !missed.isEmpty { list.append(StudySource(name: "間違えた・迷った", words: missed)) }
+        if let extra { list.append(extra) }
+        return list
+    }
+}
+
+/// 設定から学習を組み立てる
+enum StudyLauncher {
+    static func count(from text: String, total: Int) -> Int {
+        guard total > 0 else { return 0 }
+        guard let n = Int(text), n > 0 else { return total }
+        return min(n, total)
+    }
+
+    static func makeSession(words: [Word], mode: StudyMode, direction: Direction, order: QuestionOrder, countText: String, pool: [Word]) -> StudySession {
+        let picked = Array(order.apply(words).prefix(count(from: countText, total: words.count)))
+        return StudySession(words: picked, mode: mode, direction: direction, pool: pool)
+    }
+
+    /// 前回の設定で始める
+    static func lastSettingsSession(sources: [StudySource], pool: [Word]) -> StudySession? {
+        let d = UserDefaults.standard
+        var mode = StudyMode(rawValue: d.integer(forKey: Pref.lastMode)) ?? .card
+        if mode == .choice && pool.count < 2 { mode = .card }
+        let direction = Direction(rawValue: d.integer(forKey: Pref.lastDirection)) ?? .enToJa
+        let order = QuestionOrder(rawValue: d.integer(forKey: Pref.lastOrder)) ?? .shuffle
+        let countText = d.string(forKey: Pref.lastCount) ?? ""
+        let name = d.string(forKey: Pref.lastSource)
+        guard let source = sources.first(where: { $0.name == name && !$0.words.isEmpty }) ?? sources.first(where: { !$0.words.isEmpty }) else {
+            return nil
+        }
+        let session = makeSession(words: source.words, mode: mode, direction: direction, order: order, countText: countText, pool: pool)
+        session.showToast("前回の設定：\(mode.title)・\(source.name)・\(session.total)問")
+        return session
+    }
 }
 
 final class SessionBox: Identifiable {
@@ -23,12 +76,28 @@ final class SessionBox: Identifiable {
 /// 設定シート → 学習画面（全画面）の流れ
 private struct StudyFlowModifier: ViewModifier {
     @Binding var request: StudySetupRequest?
+    @Environment(\.modelContext) private var context
     @State private var pending: SessionBox?
     @State private var active: SessionBox?
 
+    private var sheetRequest: Binding<StudySetupRequest?> {
+        Binding(
+            get: { request?.quickStart == true ? nil : request },
+            set: { request = $0 }
+        )
+    }
+
     func body(content: Content) -> some View {
         content
-            .sheet(item: $request, onDismiss: {
+            .onChange(of: request?.id) { _, _ in
+                guard let req = request, req.quickStart else { return }
+                request = nil
+                let pool = (try? context.fetch(FetchDescriptor<Word>())) ?? []
+                if let session = StudyLauncher.lastSettingsSession(sources: req.sources, pool: pool) {
+                    active = SessionBox(session)
+                }
+            }
+            .sheet(item: sheetRequest, onDismiss: {
                 if let p = pending {
                     pending = nil
                     active = p
@@ -60,9 +129,10 @@ struct StudySetupView: View {
     @AppStorage(Pref.lastMode) private var modeRaw = StudyMode.card.rawValue
     @AppStorage(Pref.lastDirection) private var directionRaw = Direction.enToJa.rawValue
     @AppStorage(Pref.lastOrder) private var orderRaw = QuestionOrder.shuffle.rawValue
+    @AppStorage(Pref.lastCount) private var countText = ""
+    @AppStorage(Pref.lastSource) private var lastSource = ""
     @State private var pagedMode: Int?
     @State private var sourceIndex = 0
-    @State private var countText = ""
     @FocusState private var countFocused: Bool
 
     private var mode: StudyMode { StudyMode(rawValue: modeRaw) ?? .card }
@@ -75,10 +145,7 @@ struct StudySetupView: View {
     }
 
     private var questionCount: Int {
-        let total = sourceWords.count
-        guard total > 0 else { return 0 }
-        guard let n = Int(countText), n > 0 else { return total }
-        return min(n, total)
+        StudyLauncher.count(from: countText, total: sourceWords.count)
     }
 
     var body: some View {
@@ -99,8 +166,12 @@ struct StudySetupView: View {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
+                    Button { countText = "" } label: { Text("全部") }
+                    ForEach([10, 20, 30, 50], id: \.self) { n in
+                        Button("\(n)") { countText = "\(n)" }
+                    }
                     Spacer()
-                    Button("完了") { countFocused = false }
+                    Button { countFocused = false } label: { Image(systemName: "chevron.down") }
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -122,6 +193,9 @@ struct StudySetupView: View {
             .onAppear {
                 if let m = request.preferredMode { modeRaw = m.rawValue }
                 pagedMode = modeRaw
+                if let i = request.sources.firstIndex(where: { $0.name == lastSource }) {
+                    sourceIndex = i
+                }
             }
             .onChange(of: pagedMode) { _, new in
                 if let new, new != modeRaw {
@@ -269,9 +343,10 @@ struct StudySetupView: View {
     }
 
     private func start() {
-        let ordered = order.apply(sourceWords)
-        let words = Array(ordered.prefix(questionCount))
-        let session = StudySession(words: words, mode: mode, direction: direction, pool: allWords)
+        if request.sources.indices.contains(sourceIndex) {
+            lastSource = request.sources[sourceIndex].name
+        }
+        let session = StudyLauncher.makeSession(words: sourceWords, mode: mode, direction: direction, order: order, countText: countText, pool: allWords)
         onStart(SessionBox(session))
     }
 }

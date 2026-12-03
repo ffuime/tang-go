@@ -70,6 +70,9 @@ enum Pref {
     static let lastMode = "lastMode"
     static let lastDirection = "lastDirection"
     static let lastOrder = "lastOrder"
+    static let lastCount = "lastCount"
+    static let lastSource = "lastSource"
+    static let studyDays = "studyDays"
 }
 
 extension Date {
@@ -78,5 +81,50 @@ extension Date {
         f.locale = Locale(identifier: "ja_JP")
         f.dateFormat = "M/d(E)"
         return f.string(from: self)
+    }
+}
+
+/// 連続学習日数
+enum Streak {
+    private static var formatter: DateFormatter {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }
+
+    static func markToday() {
+        let d = UserDefaults.standard
+        var days = (d.string(forKey: Pref.studyDays) ?? "").split(separator: ",").map(String.init)
+        let today = formatter.string(from: Date())
+        guard days.last != today else { return }
+        days.append(today)
+        if days.count > 400 { days.removeFirst(days.count - 400) }
+        d.set(days.joined(separator: ","), forKey: Pref.studyDays)
+    }
+
+    /// 今日（まだなら昨日）から数えた連続日数
+    static func current(from stored: String) -> Int {
+        let set = Set(stored.split(separator: ",").map(String.init))
+        guard !set.isEmpty else { return 0 }
+        let cal = Calendar.current
+        var day = Date()
+        if !set.contains(formatter.string(from: day)) {
+            guard let y = cal.date(byAdding: .day, value: -1, to: day) else { return 0 }
+            day = y
+        }
+        var count = 0
+        while set.contains(formatter.string(from: day)) {
+            count += 1
+            guard let prev = cal.date(byAdding: .day, value: -1, to: day) else { break }
+            day = prev
+        }
+        return count
+    }
+
+    static func studiedToday(_ stored: String) -> Bool {
+        stored.split(separator: ",").last.map(String.init) == formatter.string(from: Date())
     }
 }

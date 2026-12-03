@@ -8,6 +8,14 @@ struct ResultView: View {
     var body: some View {
         List {
             Section {
+                if session.count(.forgot) == 0 && session.count(.unsure) == 0 && !session.results.isEmpty {
+                    Label("パーフェクト！", systemImage: "party.popper.fill")
+                        .font(.title2.bold())
+                        .foregroundStyle(.orange)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .symbolEffect(.bounce, value: session.results.count)
+                }
                 HStack(spacing: 0) {
                     stat("わかる", session.count(.know), .green)
                     stat("あやしい", session.count(.unsure), .orange)
@@ -60,19 +68,19 @@ struct ResultView: View {
                     Button {
                         onRetry(missedWords)
                     } label: {
-                        Text("見直す単語をもう一度（\(missedWords.count)）")
+                        Label("もう一度 \(missedWords.count)語", systemImage: "arrow.counterclockwise")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .primaryButton()
                 }
                 Button {
                     onClose()
                 } label: {
-                    Text("終わる").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                    Label("終わる", systemImage: "checkmark").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
-                .buttonStyle(.bordered)
+                .secondaryButton()
             }
             .padding()
             .background(.bar)
