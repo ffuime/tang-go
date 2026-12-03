@@ -92,7 +92,7 @@ struct DeckDetailView: View {
                         Button {
                             showBulk = true
                         } label: {
-                            Label("まとめ登録", systemImage: "list.bullet.clipboard")
+                            Label("まとめ登録", systemImage: "list.bullet.clipboard.fill")
                         }
                         .secondaryButton()
                     }
@@ -113,13 +113,13 @@ struct DeckDetailView: View {
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) {
                                     ConfusionStore.delete(w, in: context)
-                                } label: { Label("削除", systemImage: "trash") }
+                                } label: { Label("削除", systemImage: "trash.fill") }
                             }
                             .swipeActions(edge: .leading) {
                                 Button {
                                     w.flagged.toggle()
                                 } label: {
-                                    Label(w.flagged ? "苦手解除" : "苦手", systemImage: w.flagged ? "flag.slash" : "flag")
+                                    Label(w.flagged ? "苦手解除" : "苦手", systemImage: w.flagged ? "flag.slash.fill" : "flag.fill")
                                 }
                                 .tint(.orange)
                             }
@@ -134,7 +134,7 @@ struct DeckDetailView: View {
                         Button {
                             withAnimation { showMeaning.toggle() }
                         } label: {
-                            Label(showMeaning ? "意味を隠す" : "意味を表示", systemImage: showMeaning ? "eye.slash" : "eye")
+                            Label(showMeaning ? "意味を隠す" : "意味を表示", systemImage: showMeaning ? "eye.slash.fill" : "eye.fill")
                                 .font(.caption.weight(.semibold))
                         }
                         .textCase(nil)
@@ -145,7 +145,7 @@ struct DeckDetailView: View {
         .listStyle(.insetGrouped)
         .contentMargins(.bottom, 100, for: .scrollContent)
         .navigationTitle(deck.name)
-        .searchable(text: $search, prompt: "英語・意味で検索")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "英語・意味で検索")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -156,15 +156,15 @@ struct DeckDetailView: View {
                         ForEach(SortKey.allCases) { Text($0.rawValue).tag($0) }
                     }
                 } label: {
-                    Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                    Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle.fill")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { showBulk = true } label: { Label("まとめ登録", systemImage: "list.bullet.clipboard") }
-                    Button { showEditDeck = true } label: { Label("フォルダの設定", systemImage: "pencil") }
+                    Button { showBulk = true } label: { Label("まとめ登録", systemImage: "list.bullet.clipboard.fill") }
+                    Button { showEditDeck = true } label: { Label("フォルダの設定", systemImage: "pencil.circle.fill") }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    Image(systemName: "ellipsis.circle.fill")
                 }
             }
         }
@@ -174,7 +174,6 @@ struct DeckDetailView: View {
                     systemImage: "play.fill",
                     tint: .green,
                     label: "学習をはじめる（長押しで前回の設定）",
-                    longPressImage: "clock.arrow.circlepath",
                     onLongPress: {
                         studyRequest = StudySetupRequest(title: deck.name, sources: studySources, quickStart: true)
                     }
@@ -191,7 +190,6 @@ struct DeckDetailView: View {
                 systemImage: "plus",
                 tint: color,
                 label: "単語を追加（長押しでまとめ登録）",
-                longPressImage: "list.bullet",
                 onLongPress: { showBulk = true }
             ) {
                 showAdd = true
@@ -270,13 +268,8 @@ struct WordRow: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Text(word.english)
-                        .font(.system(.headline, design: .rounded))
-                    if !word.followers.isEmpty {
-                        FollowerChips(followers: word.followers, size: .caption2)
-                    }
-                }
+                TokenText(word.english, tint: accent)
+                    .font(.system(.headline, design: .rounded))
                 HStack(spacing: 6) {
                     if !word.partOfSpeech.isEmpty {
                         Text(word.partOfSpeech)
@@ -286,10 +279,16 @@ struct WordRow: View {
                             .padding(.vertical, 1)
                             .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
                     }
-                    Text(showMeaning ? word.meaning : "タップで確認")
-                        .font(.subheadline)
-                        .foregroundStyle(showMeaning ? .secondary : .tertiary)
-                        .lineLimit(2)
+                    Group {
+                        if showMeaning {
+                            TokenText(word.meaning, tint: accent)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("タップで確認").foregroundStyle(.tertiary)
+                        }
+                    }
+                    .font(.subheadline)
+                    .lineLimit(2)
                 }
             }
             Spacer(minLength: 0)

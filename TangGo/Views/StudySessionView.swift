@@ -108,14 +108,14 @@ struct PromptView: View {
         VStack(spacing: 12) {
             if direction == .enToJa {
                 HStack(spacing: 10) {
-                    Text(word.english)
+                    TokenText(word.english)
                         .font(.system(size: 38, weight: .bold, design: .rounded))
                         .multilineTextAlignment(.center)
                         .minimumScaleFactor(0.5)
-                    if showSpeaker { SpeakButton(text: word.english) }
+                    if showSpeaker { SpeakButton(text: word.spokenEnglish) }
                 }
             } else {
-                Text(word.meaning)
+                TokenText(word.meaning)
                     .font(.system(size: 28, weight: .bold))
                     .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.5)
@@ -128,7 +128,6 @@ struct PromptView: View {
                         .background(Color(.tertiarySystemFill), in: Capsule())
                         .foregroundStyle(.secondary)
                 }
-                FollowerChips(followers: word.followers)
             }
         }
     }
@@ -153,13 +152,12 @@ struct AnswerDetail: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                Text(word.english)
+                TokenText(word.english)
                     .font(.system(.title, design: .rounded).bold())
                     .multilineTextAlignment(.center)
-                SpeakButton(text: word.english)
+                SpeakButton(text: word.spokenEnglish)
             }
-            FollowerChips(followers: word.followers)
-            Text(word.meaning)
+            TokenText(word.meaning)
                 .font(.title3.weight(.medium))
                 .multilineTextAlignment(.center)
             if !word.example.isEmpty {
@@ -186,7 +184,7 @@ struct FlagToggle: View {
         Button {
             word.flagged.toggle()
         } label: {
-            Label(word.flagged ? "苦手" : "苦手にする", systemImage: word.flagged ? "flag.fill" : "flag")
+            Label(word.flagged ? "苦手" : "苦手にする", systemImage: word.flagged ? "flag.fill" : "flag.fill")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(word.flagged ? Color.orange : Color.secondary)
         }
@@ -257,7 +255,7 @@ struct CardQuestion: View {
         .sensoryFeedback(.selection, trigger: flipCount)
         .onAppear {
             start = Date()
-            if autoSpeak && session.direction == .enToJa { Speaker.shared.speak(word.english) }
+            if autoSpeak && session.direction == .enToJa { Speaker.shared.speak(word.spokenEnglish) }
         }
     }
 
@@ -278,7 +276,7 @@ struct CardQuestion: View {
                     Spacer()
                     PromptView(word: word, direction: session.direction)
                     Spacer()
-                    Label("タップでめくる", systemImage: "hand.tap")
+                    Label("タップでめくる", systemImage: "hand.tap.fill")
                         .font(.footnote)
                         .foregroundStyle(.tertiary)
                 }
@@ -395,7 +393,7 @@ struct CardQuestion: View {
         guard !leaving else { return }
         if !flipped && revealSeconds == nil {
             revealSeconds = Date().timeIntervalSince(start)
-            if autoSpeak && session.direction == .jaToEn { Speaker.shared.speak(word.english) }
+            if autoSpeak && session.direction == .jaToEn { Speaker.shared.speak(word.spokenEnglish) }
         }
         flipCount += 1
         withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { flipped.toggle() }
@@ -422,7 +420,7 @@ struct CardQuestion: View {
             session.answer(.forgot)
         case .know:
             let seconds = revealSeconds ?? Date().timeIntervalSince(start)
-            if hesitationOn && seconds > Hesitation.limit(mode: .card, answer: word.english) {
+            if hesitationOn && seconds > Hesitation.limit(mode: .card, answer: word.answerEnglish) {
                 session.showToast("思い出すのに時間がかかったので「あやしい」に")
                 session.answer(.unsure, hesitated: true)
             } else {
@@ -468,7 +466,7 @@ struct ChoiceQuestion: View {
                                     .foregroundStyle(.secondary)
                                     .frame(width: 28, height: 28)
                                     .background(Color(.tertiarySystemFill), in: Circle())
-                                Text(label(for: opt))
+                                TokenText(label(for: opt))
                                     .multilineTextAlignment(.leading)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 if answered && opt.uid == word.uid {
@@ -511,7 +509,7 @@ struct ChoiceQuestion: View {
         .onAppear {
             start = Date()
             if options.isEmpty { options = makeOptions() }
-            if autoSpeak && session.direction == .enToJa { Speaker.shared.speak(word.english) }
+            if autoSpeak && session.direction == .enToJa { Speaker.shared.speak(word.spokenEnglish) }
         }
     }
 
@@ -539,9 +537,9 @@ struct ChoiceQuestion: View {
         withAnimation(.easeOut(duration: 0.15)) { selected = opt.uid }
 
         if opt.uid == word.uid {
-            let slow = hesitationOn && elapsed > Hesitation.limit(mode: .choice, answer: word.english)
+            let slow = hesitationOn && elapsed > Hesitation.limit(mode: .choice, answer: word.answerEnglish)
             if slow { session.showToast("正解！でも迷ったので「あやしい」に") }
-            if session.direction == .jaToEn && autoSpeak { Speaker.shared.speak(word.english) }
+            if session.direction == .jaToEn && autoSpeak { Speaker.shared.speak(word.spokenEnglish) }
             DispatchQueue.main.asyncAfter(deadline: .now() + (slow ? 1.0 : 0.6)) {
                 session.answer(slow ? .unsure : .know, hesitated: slow)
             }
@@ -613,8 +611,8 @@ struct SpellingQuestion: View {
             VStack(spacing: 20) {
                 VStack(spacing: 10) {
                     PromptView(word: word, direction: session.direction)
-                    if isJaToEn && !word.followers.isEmpty {
-                        Text("＋の部分は書かなくてOK")
+                    if isJaToEn && Tokens.contains(word.english) {
+                        Text("色の付いた語は書かなくてOK")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -685,14 +683,14 @@ struct SpellingQuestion: View {
         }
         .onAppear {
             start = Date()
-            if autoSpeak && !isJaToEn { Speaker.shared.speak(word.english) }
+            if autoSpeak && !isJaToEn { Speaker.shared.speak(word.spokenEnglish) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focused = true }
         }
     }
 
     /// ヒント1：文字数、ヒント2：最初の文字
     private var hintText: String {
-        let chars = Array(word.english)
+        let chars = Array(word.answerEnglish)
         return chars.enumerated().map { i, c in
             if c == " " { return "  " }
             if hintLevel >= 2 && i == 0 { return String(c) }
@@ -710,9 +708,9 @@ struct SpellingQuestion: View {
             if isJaToEn {
                 let t = TextUtils.normalizeEnglish(typed)
                 if TextUtils.acceptableSpellings(for: word).contains(t) {
-                    let slow = hesitationOn && elapsed > Hesitation.limit(mode: .spelling, answer: word.english)
+                    let slow = hesitationOn && elapsed > Hesitation.limit(mode: .spelling, answer: word.answerEnglish)
                     outcome = .correct(slow: slow || hintLevel > 0)
-                } else if TextUtils.isNearMiss(typed: typed, answer: word.english) {
+                } else if TextUtils.isNearMiss(typed: typed, answer: word.answerEnglish) {
                     outcome = .nearMiss
                 } else {
                     let other = session.pool.first { $0.uid != word.uid && TextUtils.normalizeEnglish($0.english) == t }
@@ -731,7 +729,7 @@ struct SpellingQuestion: View {
         }
 
         if case .correct(let slow)? = outcome {
-            if isJaToEn && autoSpeak { Speaker.shared.speak(word.english) }
+            if isJaToEn && autoSpeak { Speaker.shared.speak(word.spokenEnglish) }
             DispatchQueue.main.asyncAfter(deadline: .now() + (slow ? 1.1 : 0.7)) {
                 session.answer(slow ? .unsure : .know, hesitated: slow)
             }
@@ -751,7 +749,7 @@ struct SpellingQuestion: View {
                 Label("惜しい！", systemImage: "exclamationmark.circle.fill")
                     .font(.title3.bold())
                     .foregroundStyle(.orange)
-                MarkedSpelling(typed: text, answer: word.english)
+                MarkedSpelling(typed: text, answer: word.answerEnglish)
                 Text("あなたの答え：\(text)")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -765,13 +763,13 @@ struct SpellingQuestion: View {
                     .font(.title3.bold())
                     .foregroundStyle(.red)
                 if let other {
-                    Text("「\(other.english)」（\(other.meaning)）と混同しています")
+                    Text("「\(other.answerEnglish)」（\(Tokens.strip(other.meaning))）と混同しています")
                         .font(.subheadline)
                         .foregroundStyle(.orange)
                         .multilineTextAlignment(.center)
                 }
                 if !text.isEmpty && isJaToEn {
-                    MarkedSpelling(typed: text, answer: word.english)
+                    MarkedSpelling(typed: text, answer: word.answerEnglish)
                 }
                 AnswerDetail(word: word)
                 FlagToggle(word: word)
@@ -819,8 +817,8 @@ struct ArrangeQuestion: View {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
                     PromptView(word: word, direction: .jaToEn)
-                    if !word.followers.isEmpty {
-                        Text("＋の部分は並べなくてOK")
+                    if Tokens.contains(word.english) {
+                        Text("色の付いた語は並べなくてOK")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -898,7 +896,7 @@ struct ArrangeQuestion: View {
                         Button {
                             withAnimation(.snappy) { placed = [] }
                         } label: {
-                            Label("リセット", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity).padding(.vertical, 6)
+                            Label("リセット", systemImage: "arrow.counterclockwise.circle.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
                         }
                         .secondaryButton()
                         .disabled(placed.isEmpty)
@@ -944,7 +942,7 @@ struct ArrangeQuestion: View {
     private func setup() {
         guard tiles.isEmpty else { return }
         start = Date()
-        let (tokens, sep) = TextUtils.arrangeTokens(word.english)
+        let (tokens, sep) = TextUtils.arrangeTokens(word.answerEnglish)
         separator = sep
         var order = Array(tokens.indices)
         if order.count > 1 {
@@ -973,9 +971,9 @@ struct ArrangeQuestion: View {
         let elapsed = Date().timeIntervalSince(start)
         withAnimation(.easeOut(duration: 0.2)) { result = ok }
         if ok {
-            let slow = hesitationOn && elapsed > Hesitation.limit(mode: .arrange, answer: word.english)
+            let slow = hesitationOn && elapsed > Hesitation.limit(mode: .arrange, answer: word.answerEnglish)
             if slow { session.showToast("正解！でも迷ったので「あやしい」に") }
-            if autoSpeak { Speaker.shared.speak(word.english) }
+            if autoSpeak { Speaker.shared.speak(word.spokenEnglish) }
             DispatchQueue.main.asyncAfter(deadline: .now() + (slow ? 1.1 : 0.8)) {
                 session.answer(slow ? .unsure : .know, hesitated: slow)
             }

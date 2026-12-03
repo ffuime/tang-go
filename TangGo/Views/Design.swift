@@ -98,7 +98,6 @@ struct FloatingActionButton: View {
     let tint: Color
     let label: String
     /// 長押ししたときの動作（任意）
-    var longPressImage: String? = nil
     var onLongPress: (() -> Void)? = nil
     let action: () -> Void
 
@@ -107,43 +106,29 @@ struct FloatingActionButton: View {
     @State private var pressing = false
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Image(systemName: systemImage)
-                .font(.system(size: 26, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 66, height: 66)
-                .contentShape(Circle())
-                .glassCircle(tint: tint)
-                .scaleEffect(pressing ? 0.9 : 1)
-                .animation(.spring(response: 0.25, dampingFraction: 0.6), value: pressing)
-
-            if let longPressImage, onLongPress != nil {
-                // 長押しできることを示す小さなバッジ
-                Image(systemName: longPressImage)
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(tint)
-                    .frame(width: 22, height: 22)
-                    .background(Color(.systemBackground), in: Circle())
-                    .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-                    .offset(x: 2, y: -2)
-                    .allowsHitTesting(false)
+        Image(systemName: systemImage)
+            .font(.system(size: 26, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 66, height: 66)
+            .contentShape(Circle())
+            .glassCircle(tint: tint)
+            .scaleEffect(pressing ? 0.9 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: pressing)
+            .onTapGesture {
+                tapped += 1
+                action()
             }
-        }
-        .onTapGesture {
-            tapped += 1
-            action()
-        }
-        .onLongPressGesture(minimumDuration: 0.45, perform: {
-            guard let onLongPress else { return }
-            longPressed += 1
-            onLongPress()
-        }, onPressingChanged: { pressing = $0 })
-        .sensoryFeedback(.impact(weight: .medium), trigger: tapped)
-        .sensoryFeedback(.impact(weight: .heavy), trigger: longPressed)
-        .accessibilityElement()
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { action() }
+            .onLongPressGesture(minimumDuration: 0.45, perform: {
+                guard let onLongPress else { return }
+                longPressed += 1
+                onLongPress()
+            }, onPressingChanged: { pressing = $0 })
+            .sensoryFeedback(.impact(weight: .medium), trigger: tapped)
+            .sensoryFeedback(.impact(weight: .heavy), trigger: longPressed)
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
     }
 }
 
@@ -201,35 +186,51 @@ struct BarChip: View {
     }
 }
 
-// MARK: - 後ろに続く語のラベル
+// MARK: - 文中に入れる語
 
-enum Followers {
-    /// よく使うもの
-    static let presets: [String] = ["do", "doing", "to do", "done", "名詞", "形容詞", "副詞", "人", "物", "that節", "A", "B"]
+enum TokenPresets {
+    static let builtIn: [String] = ["do", "doing", "to do", "done", "one's", "oneself", "〜", "人", "物", "A", "B", "名詞", "形容詞", "副詞", "that節"]
+
+    /// 自分で追加した語（改行区切りで保存）
+    static func custom(_ stored: String) -> [String] {
+        stored.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+    }
+
+    static func all(_ stored: String) -> [String] {
+        builtIn + custom(stored).filter { !builtIn.contains($0) }
+    }
 }
 
-struct FollowerChips: View {
-    let followers: [String]
-    var size: Font = .subheadline
+/// 〔do〕などをチップ風に色付けして表示するテキスト
+struct TokenText: View {
+    let text: String
+    var tint: Color = .accentColor
+
+    init(_ text: String, tint: Color = .accentColor) {
+        self.text = text
+        self.tint = tint
+    }
 
     var body: some View {
-        if !followers.isEmpty {
-            HStack(spacing: 6) {
-                Text("+")
-                    .font(size.weight(.bold))
-                    .foregroundStyle(.secondary)
-                ForEach(followers, id: \.self) { f in
-                    Text(f)
-                        .font(size.weight(.semibold))
-                        .italic(f.allSatisfy(\.isASCII))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(Color.accentColor.opacity(0.14), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-                        .foregroundStyle(Color.accentColor)
+        Text(Self.attributed(text, tint: tint))
+    }
+
+    static func attributed(_ s: String, tint: Color) -> AttributedString {
+        var result = AttributedString()
+        for seg in Tokens.segments(s) {
+            if seg.isToken {
+                var a = AttributedString("\u{2009}\(seg.text)\u{2009}")
+                a.foregroundColor = tint
+                a.backgroundColor = tint.opacity(0.15)
+                if seg.text.allSatisfy(\.isASCII) {
+                    a.inlinePresentationIntent = .emphasized
                 }
+                result += a
+            } else {
+                result += AttributedString(seg.text)
             }
         }
+        return result
     }
 }
 

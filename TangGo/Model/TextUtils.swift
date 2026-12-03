@@ -3,7 +3,7 @@ import Foundation
 enum TextUtils {
     /// 英語の答え合わせ用に整える
     static func normalizeEnglish(_ s: String) -> String {
-        var t = s.lowercased()
+        var t = Tokens.strip(s).lowercased()
         t = t.replacingOccurrences(of: "’", with: "'")
         t = t.replacingOccurrences(of: "‘", with: "'")
         t = t.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -15,7 +15,7 @@ enum TextUtils {
 
     /// 日本語の意味の答え合わせ用に整える
     static func normalizeMeaning(_ s: String) -> String {
-        var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        var t = Tokens.strip(s).trimmingCharacters(in: .whitespacesAndNewlines)
         t = t.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? t
         let remove: Set<Character> = [" ", "　", "～", "~", "〜", "。", "．"]
         t.removeAll { remove.contains($0) }
@@ -38,6 +38,11 @@ enum TextUtils {
         if !whole.isEmpty { result.append(whole) }
         let stripped = normalizeMeaning(base)
         if !stripped.isEmpty { result.append(stripped) }
+        // 〔do〕しなければならない → 「doしなければならない」と書いても正解
+        if Tokens.contains(meaning) {
+            let inlined = normalizeMeaning(Tokens.inline(meaning, asciiOnly: false))
+            if !inlined.isEmpty { result.append(inlined) }
+        }
         return result
     }
 
@@ -190,18 +195,14 @@ enum TextUtils {
         return idx
     }
 
-    /// 書き取りで正解にするつづり（後ろに続く語は書いても書かなくてもよい）
+    /// 書き取りで正解にするつづり（〔 〕の語は書いても書かなくてもよい）
     static func acceptableSpellings(for word: Word) -> Set<String> {
-        let base = normalizeEnglish(word.english)
-        var set: Set<String> = [base]
-        let ascii = word.followers.filter { !hasNonASCII($0) && !$0.isEmpty }
-        for f in ascii {
-            set.insert(normalizeEnglish(base + " " + f))
-        }
-        if ascii.count > 1 {
-            set.insert(normalizeEnglish(base + " " + ascii.joined(separator: " ")))
+        var set: Set<String> = [normalizeEnglish(word.english)]
+        if Tokens.contains(word.english) {
+            set.insert(normalizeEnglish(Tokens.inline(word.english, asciiOnly: true)))
         }
         // 「~」「…」で書かれていても許す
+        let base = normalizeEnglish(word.english)
         set.insert(normalizeEnglish(base.replacingOccurrences(of: "~", with: "").replacingOccurrences(of: "…", with: "")))
         return set
     }
@@ -233,4 +234,70 @@ enum TextUtils {
         }
         return line
     }
+}
+
+/// 単語や意味の中に入れる語（例：have to 〔do〕、〔do〕しなければならない）
+enum Tokens {
+    static let open: Character = "〔"
+    static let close: Character = "〕"
+
+    static func wrap(_ t: String) -> String { "〔\(t)〕" }
+
+    static func contains(_ s: String) -> Bool {
+        s.contains(open) && s.contains(close)
+    }
+
+    struct Segment {
+        let text: String
+        let isToken: Bool
+    }
+
+    static func segments(_ s: String) -> [Segment] {
+        var result: [Segment] = []
+        var buffer = ""
+        var inToken = false
+        for c in s {
+            if c == open && !inToken {
+                if !buffer.isEmpty { result.append(Segment(text: buffer, isToken: false)) }
+                buffer = ""
+                inToken = true
+            } else if c == close && inToken {
+                result.append(Segment(text: buffer, isToken: true))
+                buffer = ""
+                inToken = false
+            } else {
+                buffer.append(c)
+            }
+        }
+        if !buffer.isEmpty {
+            result.append(Segment(text: inToken ? String(open) + buffer : buffer, isToken: false))
+        }
+        return result
+    }
+
+    /// 〔 〕の部分を消す（答え合わせ用）
+    static func strip(_ s: String) -> String {
+        guard contains(s) else { return s }
+        let plain = segments(s).filter { !$0.isToken }.map(\.text).joined()
+        return plain.split(whereSeparator: { $0 == " " }).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// 〔 〕を外して中身をそのまま入れる（読み上げ・翻訳用）
+    static func inline(_ s: String, asciiOnly: Bool) -> String {
+        guard contains(s) else { return s }
+        let joined = segments(s).map { seg -> String in
+            if seg.isToken && asciiOnly && !seg.text.allSatisfy(\.isASCII) { return "" }
+            return seg.text
+        }.joined()
+        return joined.split(whereSeparator: { $0 == " " }).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+    }
+}
+
+extension Word {
+    /// 答えるときの英語（〔 〕なし）
+    var answerEnglish: String { Tokens.strip(english) }
+    /// 読み上げ用の英語
+    var spokenEnglish: String { Tokens.inline(english, asciiOnly: true) }
 }

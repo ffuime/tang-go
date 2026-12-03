@@ -27,7 +27,7 @@ struct ResultView: View {
                 if near > 0 || hes > 0 {
                     VStack(alignment: .leading, spacing: 4) {
                         if near > 0 { Label("スペルが惜しかった単語 \(near)", systemImage: "character.cursor.ibeam") }
-                        if hes > 0 { Label("正解したけど迷った単語 \(hes)", systemImage: "clock") }
+                        if hes > 0 { Label("正解したけど迷った単語 \(hes)", systemImage: "clock.fill") }
                     }
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -44,14 +44,14 @@ struct ResultView: View {
                                 .frame(width: 8, height: 8)
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
-                                    Text(r.word.english).font(.headline)
+                                    TokenText(r.word.english).font(.headline)
                                     if r.nearMiss {
                                         Text("惜しい").font(.caption2.bold()).foregroundStyle(.orange)
                                     } else if r.hesitated {
                                         Text("迷い").font(.caption2.bold()).foregroundStyle(.orange)
                                     }
                                 }
-                                Text(r.word.meaning).font(.subheadline).foregroundStyle(.secondary)
+                                TokenText(r.word.meaning).font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer()
                             FlagToggle(word: r.word)
@@ -68,7 +68,7 @@ struct ResultView: View {
                     Button {
                         onRetry(missedWords)
                     } label: {
-                        Label("もう一度 \(missedWords.count)語", systemImage: "arrow.counterclockwise")
+                        Label("もう一度 \(missedWords.count)語", systemImage: "arrow.counterclockwise.circle.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)

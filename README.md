@@ -1,4 +1,4 @@
-# タンゴ（tang-go）
+# Tang-go
 
 定期テスト向けの、自分で単語を集めて覚える英単語帳 iOS アプリ（SwiftUI + SwiftData、iOS 17 以上）。
 

@@ -12,13 +12,106 @@ struct CancelToolbarButton: View {
     }
 }
 
+/// 青背景の ✓ ボタン
 struct ConfirmToolbarButton: View {
     var systemImage = "checkmark"
     var label = "保存"
     let action: () -> Void
     var body: some View {
-        Button(action: action) { Image(systemName: systemImage).fontWeight(.semibold) }
+        Button(action: action) { Image(systemName: systemImage).fontWeight(.bold) }
+            .modifier(ProminentToolbarStyle())
             .accessibilityLabel(label)
+    }
+}
+
+private struct ProminentToolbarStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glassProminent).tint(.blue)
+        } else {
+            content.buttonStyle(.borderedProminent).buttonBorderShape(.circle).tint(.blue)
+        }
+    }
+}
+
+// MARK: - カーソル位置に〔do〕などを入れる入力欄
+
+struct InsertRequest: Equatable {
+    let id = UUID()
+    let token: String
+    let target: WordEditView.Field
+}
+
+enum TokenInsert {
+    static func insert(_ token: String, into text: String, at range: Range<String.Index>?, spaced: Bool) -> (text: String, cursor: String.Index) {
+        let r = range ?? (text.endIndex..<text.endIndex)
+        let before = String(text[..<r.lowerBound])
+        let after = String(text[r.upperBound...])
+        var ins = Tokens.wrap(token)
+        if spaced {
+            if let c = before.last, c != " " { ins = " " + ins }
+            if let c = after.first {
+                if c != " " { ins += " " }
+            } else {
+                ins += " "
+            }
+        }
+        let newText = before + ins + after
+        let cursor = newText.index(newText.startIndex, offsetBy: before.count + ins.count)
+        return (newText, cursor)
+    }
+}
+
+struct TokenTextField: View {
+    let placeholder: String
+    @Binding var text: String
+    var prompt: Text? = nil
+    let field: WordEditView.Field
+    /// 英語ならまわりにスペースを入れる
+    var spaced = true
+    @Binding var request: InsertRequest?
+
+    var body: some View {
+        if #available(iOS 18.0, *) {
+            SelectableTokenField(placeholder: placeholder, text: $text, prompt: prompt, field: field, spaced: spaced, request: $request)
+        } else {
+            TextField(placeholder, text: $text, prompt: prompt)
+                .onChange(of: request) { _, r in
+                    guard let r, r.target == field else { return }
+                    text = TokenInsert.insert(r.token, into: text, at: nil, spaced: spaced).text
+                    request = nil
+                }
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct SelectableTokenField: View {
+    let placeholder: String
+    @Binding var text: String
+    let prompt: Text?
+    let field: WordEditView.Field
+    let spaced: Bool
+    @Binding var request: InsertRequest?
+
+    @State private var selection: TextSelection?
+
+    var body: some View {
+        TextField(placeholder, text: $text, selection: $selection, prompt: prompt)
+            .onChange(of: request) { _, r in
+                guard let r, r.target == field else { return }
+                var range: Range<String.Index>?
+                if let sel = selection, case .selection(let rr) = sel.indices,
+                   let lo = String.Index(rr.lowerBound, within: text),
+                   let hi = String.Index(rr.upperBound, within: text),
+                   lo <= hi {
+                    range = lo..<hi
+                }
+                let result = TokenInsert.insert(r.token, into: text, at: range, spaced: spaced)
+                text = result.text
+                selection = TextSelection(insertionPoint: result.cursor)
+                request = nil
+            }
     }
 }
 
@@ -83,7 +176,7 @@ struct DeckEditView: View {
 
                 Section {
                     Toggle(isOn: $hasTestDate.animation()) {
-                        Label("テスト日", systemImage: "calendar")
+                        Label("テスト日", systemImage: "calendar.circle.fill")
                     }
                     if hasTestDate {
                         DatePicker(selection: $testDate, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date) {
@@ -91,7 +184,7 @@ struct DeckEditView: View {
                         }
                         .environment(\.locale, Locale(identifier: "ja_JP"))
                         if let d = SRS.daysUntil(testDate) {
-                            Label(d == 0 ? "今日" : "あと\(d)日", systemImage: "hourglass")
+                            Label(d == 0 ? "今日" : "あと\(d)日", systemImage: "hourglass.circle.fill")
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -151,6 +244,7 @@ struct WordEditView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
+    @AppStorage(Pref.customTokens) private var customTokens = ""
     @State private var english = ""
     @State private var meaning = ""
     @State private var suggestion = ""
@@ -158,16 +252,19 @@ struct WordEditView: View {
     @State private var example = ""
     @State private var memo = ""
     @State private var flagged = false
-    @State private var followers: [String] = []
-    @State private var customFollower = ""
+    @State private var customToken = ""
     @State private var addedCount = 0
     @State private var savedTick = 0
     @State private var confirmDelete = false
+    @State private var insertRequest: InsertRequest?
+    @State private var lastTokenField: Field = .english
     @FocusState private var focus: Field?
 
-    enum Field: Hashable { case english, meaning, follower, example, memo }
+    enum Field: Hashable { case english, meaning, custom, example, memo }
 
     static let posOptions = ["名", "動", "形", "副", "前", "接", "熟"]
+
+    private var tokenOptions: [String] { TokenPresets.all(customTokens) }
 
     private var duplicate: Bool {
         let e = TextUtils.normalizeEnglish(english)
@@ -181,8 +278,10 @@ struct WordEditView: View {
         return m.isEmpty ? suggestion : m
     }
 
+    private var spokenEnglish: String { Tokens.inline(english, asciiOnly: true) }
+
     private var canSave: Bool {
-        !english.trimmingCharacters(in: .whitespaces).isEmpty && !effectiveMeaning.isEmpty
+        !Tokens.strip(english).trimmingCharacters(in: .whitespaces).isEmpty && !effectiveMeaning.isEmpty
     }
 
     var body: some View {
@@ -190,7 +289,7 @@ struct WordEditView: View {
             Form {
                 Section {
                     HStack(spacing: 10) {
-                        TextField("英単語・熟語", text: $english)
+                        TokenTextField(placeholder: "英単語・熟語", text: $english, field: .english, spaced: true, request: $insertRequest)
                             .font(.system(.title2, design: .rounded).weight(.semibold))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -198,21 +297,17 @@ struct WordEditView: View {
                             .focused($focus, equals: .english)
                             .submitLabel(.next)
                             .onSubmit(englishSubmitted)
-                        if AutoTranslate.isTranslatable(english) {
-                            SpeakButton(text: english)
+                        if AutoTranslate.isTranslatable(spokenEnglish) {
+                            SpeakButton(text: spokenEnglish)
                         }
                     }
-                    if !followers.isEmpty {
-                        HStack(spacing: 8) {
-                            Text(english.isEmpty ? "〜" : english)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            FollowerChips(followers: followers, size: .caption)
-                        }
+                    if Tokens.contains(english) {
+                        TokenText(english)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
                     }
                     HStack(spacing: 8) {
-                        TextField("", text: $meaning, prompt: Text(suggestion.isEmpty ? "意味" : suggestion))
+                        TokenTextField(placeholder: "", text: $meaning, prompt: Text(suggestion.isEmpty ? "意味" : suggestion), field: .meaning, spaced: false, request: $insertRequest)
                             .focused($focus, equals: .meaning)
                             .submitLabel(word == nil ? .next : .done)
                             .onSubmit(meaningSubmitted)
@@ -230,6 +325,11 @@ struct WordEditView: View {
                             .accessibilityLabel("翻訳を使う")
                         }
                     }
+                    if Tokens.contains(meaning) {
+                        TokenText(meaning)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                     if duplicate {
                         Label("このフォルダに同じ単語があります", systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote)
@@ -237,33 +337,40 @@ struct WordEditView: View {
                     }
                 } footer: {
                     if AutoTranslate.isAvailable {
-                        Label("意味が空のときは自動翻訳を薄く表示します。Enterでそのまま使えます", systemImage: "translate")
+                        Label("意味が空のときは自動翻訳を薄く表示します。Enterでそのまま使えます", systemImage: "character.book.closed.fill")
                     }
                 }
 
                 Section {
                     FlowLayout(spacing: 8, alignment: .leading) {
-                        ForEach(allFollowerOptions, id: \.self) { f in
-                            BarChip(text: f, selected: followers.contains(f)) { toggleFollower(f) }
+                        ForEach(tokenOptions, id: \.self) { t in
+                            BarChip(text: t, selected: false) { insertToken(t) }
+                                .contextMenu {
+                                    if TokenPresets.custom(customTokens).contains(t) {
+                                        Button(role: .destructive) { removeCustomToken(t) } label: {
+                                            Label("削除", systemImage: "trash.fill")
+                                        }
+                                    }
+                                }
                         }
                     }
                     .padding(.vertical, 4)
                     HStack {
-                        TextField("自分で入力（例：one's）", text: $customFollower)
+                        TextField("自分で追加（例：時間）", text: $customToken)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .focused($focus, equals: .follower)
-                            .onSubmit(addCustomFollower)
-                        Button(action: addCustomFollower) {
+                            .focused($focus, equals: .custom)
+                            .onSubmit(addCustomToken)
+                        Button(action: addCustomToken) {
                             Image(systemName: "plus.circle.fill").font(.title3)
                         }
-                        .disabled(customFollower.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(customToken.trimmingCharacters(in: .whitespaces).isEmpty)
                         .accessibilityLabel("追加")
                     }
                 } header: {
-                    Label("後ろに続く語", systemImage: "arrow.right.to.line")
+                    Label("文中に入れる語", systemImage: "text.insert")
                 } footer: {
-                    Text("例：have to ＋ do。書き取りと並び替えでは、この部分は書かなくてOKです。")
+                    Text("カーソルの位置に入ります。例：have to 〔do〕／〔do〕しなければならない。書き取りと並び替えでは、この語は書かなくてOKです。自分で追加した語は長押しで消せます。")
                 }
 
                 Section {
@@ -275,7 +382,7 @@ struct WordEditView: View {
                         }
                     }
                 } header: {
-                    Label("品詞", systemImage: "tag")
+                    Label("品詞", systemImage: "tag.fill")
                 }
 
                 Section {
@@ -285,19 +392,19 @@ struct WordEditView: View {
                     TextField("メモ（覚え方、教科書のページなど）", text: $memo, axis: .vertical)
                         .focused($focus, equals: .memo)
                     Toggle(isOn: $flagged) {
-                        Label("苦手マーク", systemImage: flagged ? "flag.fill" : "flag")
+                        Label("苦手マーク", systemImage: "flag.fill")
                     }
                     .tint(.orange)
                 } header: {
-                    Label("例文・メモ", systemImage: "text.quote")
+                    Label("例文・メモ", systemImage: "quote.bubble.fill")
                 }
 
                 if let word, word.studied {
                     Section {
-                        LabeledContent { Text("\(word.correctCount) / \(word.wrongCount)") } label: { Label("正解 / 不正解", systemImage: "checkmark.circle") }
-                        LabeledContent { Text("\(word.hesitantCount)") } label: { Label("迷った", systemImage: "clock") }
-                        LabeledContent { Text("\(word.nearMissCount)") } label: { Label("スペル惜しい", systemImage: "character.cursor.ibeam") }
-                        LabeledContent { Text(word.nextDue.shortJP) } label: { Label("次の復習", systemImage: "calendar") }
+                        LabeledContent { Text("\(word.correctCount) / \(word.wrongCount)") } label: { Label("正解 / 不正解", systemImage: "checkmark.circle.fill") }
+                        LabeledContent { Text("\(word.hesitantCount)") } label: { Label("迷った", systemImage: "clock.fill") }
+                        LabeledContent { Text("\(word.nearMissCount)") } label: { Label("スペル惜しい", systemImage: "exclamationmark.circle.fill") }
+                        LabeledContent { Text(word.nextDue.shortJP) } label: { Label("次の復習", systemImage: "calendar.circle.fill") }
                         Button {
                             word.level = 0
                             word.studied = false
@@ -308,17 +415,17 @@ struct WordEditView: View {
                             word.nearMissCount = 0
                             word.nextDue = Date()
                         } label: {
-                            Label("学習記録をリセット", systemImage: "arrow.counterclockwise")
+                            Label("学習記録をリセット", systemImage: "arrow.counterclockwise.circle.fill")
                         }
                     } header: {
-                        Label("学習記録", systemImage: "chart.bar")
+                        Label("学習記録", systemImage: "chart.bar.fill")
                     }
                 }
 
                 if word != nil {
                     Section {
                         Button(role: .destructive) { confirmDelete = true } label: {
-                            Label("この単語を削除", systemImage: "trash")
+                            Label("この単語を削除", systemImage: "trash.fill")
                         }
                     }
                 }
@@ -330,9 +437,10 @@ struct WordEditView: View {
                     CancelToolbarButton { dismiss() }
                 }
                 if word == nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        ConfirmToolbarButton(systemImage: "text.badge.plus", label: "保存して次へ") { save(close: false) }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { save(close: false) } label: { Image(systemName: "text.badge.plus") }
                             .disabled(!canSave)
+                            .accessibilityLabel("保存して次へ")
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -343,8 +451,8 @@ struct WordEditView: View {
             .safeAreaInset(edge: .bottom) {
                 if focus != nil {
                     KeyboardAccessoryBar(onDismiss: { focus = nil }) {
-                        ForEach(allFollowerOptions, id: \.self) { f in
-                            BarChip(text: f, selected: followers.contains(f)) { toggleFollower(f) }
+                        ForEach(tokenOptions, id: \.self) { t in
+                            BarChip(text: t, selected: false) { insertToken(t) }
                         }
                         Divider().frame(height: 22).padding(.horizontal, 2)
                         ForEach(Self.posOptions, id: \.self) { p in
@@ -357,9 +465,12 @@ struct WordEditView: View {
                 }
             }
             .animation(.snappy(duration: 0.2), value: focus == nil)
+            .onChange(of: focus) { _, new in
+                if new == .english || new == .meaning, let new { lastTokenField = new }
+            }
             .background {
                 if #available(iOS 18.0, *) {
-                    SingleTranslator(text: english, result: $suggestion)
+                    SingleTranslator(text: spokenEnglish, result: $suggestion)
                 }
             }
             .sensoryFeedback(.success, trigger: savedTick)
@@ -377,7 +488,6 @@ struct WordEditView: View {
                     example = word.example
                     memo = word.memo
                     flagged = word.flagged
-                    followers = word.followers
                 } else {
                     focus = .english
                 }
@@ -385,25 +495,32 @@ struct WordEditView: View {
         }
     }
 
-    private var allFollowerOptions: [String] {
-        Followers.presets + followers.filter { !Followers.presets.contains($0) }
-    }
-
-    private func toggleFollower(_ f: String) {
-        withAnimation(.snappy(duration: 0.2)) {
-            if followers.contains(f) {
-                followers.removeAll { $0 == f }
-            } else {
-                followers.append(f)
-            }
+    /// 選んでいる欄のカーソル位置に語を入れる
+    private func insertToken(_ t: String) {
+        switch focus {
+        case .example:
+            example = example.isEmpty || example.hasSuffix(" ") ? example + t : example + " " + t
+        case .memo:
+            memo += t
+        case .english, .meaning:
+            if let f = focus { insertRequest = InsertRequest(token: t, target: f) }
+        default:
+            insertRequest = InsertRequest(token: t, target: lastTokenField)
         }
     }
 
-    private func addCustomFollower() {
-        let f = customFollower.trimmingCharacters(in: .whitespaces)
-        guard !f.isEmpty else { return }
-        if !followers.contains(f) { followers.append(f) }
-        customFollower = ""
+    private func addCustomToken() {
+        let t = customToken.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return }
+        if !tokenOptions.contains(t) {
+            customTokens = (TokenPresets.custom(customTokens) + [t]).joined(separator: "\n")
+        }
+        customToken = ""
+        insertRequest = InsertRequest(token: t, target: lastTokenField)
+    }
+
+    private func removeCustomToken(_ t: String) {
+        customTokens = TokenPresets.custom(customTokens).filter { $0 != t }.joined(separator: "\n")
     }
 
     /// 英語でEnter → 翻訳の候補を意味に入れて意味の欄へ
@@ -438,13 +555,11 @@ struct WordEditView: View {
             word.example = example.trimmingCharacters(in: .whitespacesAndNewlines)
             word.memo = memo.trimmingCharacters(in: .whitespacesAndNewlines)
             word.flagged = flagged
-            word.followers = followers
         } else {
             let w = Word(english: e, meaning: m, partOfSpeech: partOfSpeech,
                          example: example.trimmingCharacters(in: .whitespacesAndNewlines),
                          memo: memo.trimmingCharacters(in: .whitespacesAndNewlines))
             w.flagged = flagged
-            w.followers = followers
             context.insert(w)
             w.deck = deck
             addedCount += 1
@@ -453,7 +568,7 @@ struct WordEditView: View {
         if close {
             dismiss()
         } else {
-            english = ""; meaning = ""; suggestion = ""; partOfSpeech = ""; example = ""; memo = ""; flagged = false; followers = []
+            english = ""; meaning = ""; suggestion = ""; partOfSpeech = ""; example = ""; memo = ""; flagged = false
             focus = .english
         }
     }
@@ -531,13 +646,13 @@ struct BulkAddView: View {
                                 text = text.isEmpty ? s : text + "\n" + s
                             }
                         } label: {
-                            Image(systemName: "doc.on.clipboard").font(.title3)
+                            Image(systemName: "doc.on.clipboard.fill").font(.title3)
                         }
                         .accessibilityLabel("貼り付け")
                         Spacer()
                         if !text.isEmpty {
                             Button(role: .destructive) { text = "" } label: {
-                                Image(systemName: "trash").font(.title3)
+                                Image(systemName: "trash.fill").font(.title3)
                             }
                             .accessibilityLabel("クリア")
                         }
@@ -549,7 +664,7 @@ struct BulkAddView: View {
 
                 Section {
                     Toggle(isOn: $skipDuplicates) {
-                        Label("重複はスキップ", systemImage: "square.on.square")
+                        Label("重複はスキップ", systemImage: "square.fill.on.square.fill")
                     }
                 }
 
@@ -564,7 +679,7 @@ struct BulkAddView: View {
                                         .font(.headline)
                                     HStack(spacing: 4) {
                                         if auto {
-                                            Image(systemName: "translate").font(.caption2)
+                                            Image(systemName: "character.book.closed.fill").font(.caption2)
                                         }
                                         Text(line.meaning.isEmpty ? (needsTranslation.contains(line.english) && AutoTranslate.isAvailable ? "翻訳中…" : "意味が読み取れません") : line.meaning)
                                     }
@@ -575,7 +690,7 @@ struct BulkAddView: View {
                                 if !line.isValid {
                                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
                                 } else if dup {
-                                    Image(systemName: "square.on.square").foregroundStyle(.orange)
+                                    Image(systemName: "square.fill.on.square.fill").foregroundStyle(.orange)
                                 } else {
                                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                                 }
@@ -583,7 +698,7 @@ struct BulkAddView: View {
                             .opacity(line.isValid && !(dup && skipDuplicates) ? 1 : 0.5)
                         }
                     } header: {
-                        Label("\(toAdd.count)語を追加", systemImage: "eye")
+                        Label("\(toAdd.count)語を追加", systemImage: "eye.fill")
                     }
                 }
             }

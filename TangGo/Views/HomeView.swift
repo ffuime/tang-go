@@ -63,7 +63,7 @@ struct HomeView: View {
                                 Button {
                                     deletingDeck = deck
                                 } label: {
-                                    Label("削除", systemImage: "trash")
+                                    Label("削除", systemImage: "trash.fill")
                                 }
                                 .tint(.red)
                                 Button {
@@ -75,7 +75,7 @@ struct HomeView: View {
                             }
                             .contextMenu {
                                 Button { editingDeck = deck } label: { Label("フォルダの設定", systemImage: "slider.horizontal.3") }
-                                Button(role: .destructive) { deletingDeck = deck } label: { Label("削除", systemImage: "trash") }
+                                Button(role: .destructive) { deletingDeck = deck } label: { Label("削除", systemImage: "trash.fill") }
                             }
                         }
                     } header: {
@@ -95,7 +95,7 @@ struct HomeView: View {
                         ConfusionListView()
                     } label: {
                         HStack(spacing: 14) {
-                            Image(systemName: "arrow.left.arrow.right")
+                            Image(systemName: "arrow.left.arrow.right.circle.fill")
                                 .font(.headline)
                                 .foregroundStyle(.white)
                                 .frame(width: 40, height: 40)
@@ -119,17 +119,17 @@ struct HomeView: View {
             .scrollContentBackground(.hidden)
             .contentMargins(.bottom, 100, for: .scrollContent)
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("タンゴ")
+            .navigationTitle("Tang-go")
             .navigationDestination(for: Deck.self) { deck in
                 DeckDetailView(deck: deck)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                    Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                FloatingActionButton(systemImage: "folder.badge.plus", tint: .accentColor, label: "フォルダを追加") {
+                FloatingActionButton(systemImage: "folder.fill.badge.plus", tint: .accentColor, label: "フォルダを追加") {
                     showNewDeck = true
                 }
                 .padding(.trailing, 20)
@@ -159,12 +159,13 @@ struct HomeView: View {
                 }
             }
             .studyFlow(request: $studyRequest)
+            .task { Migration.run(context) }
         }
     }
 
     private var emptyState: some View {
         VStack(spacing: 16) {
-            Image(systemName: "folder.badge.plus")
+            Image(systemName: "folder.fill.badge.plus")
                 .font(.system(size: 54, weight: .semibold))
                 .foregroundStyle(Color.accentColor.gradient)
                 .padding(.top, 60)
@@ -252,7 +253,7 @@ private struct TodayHero: View {
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 4) {
-                        Label("復習 \(dueCount)", systemImage: "arrow.clockwise")
+                        Label("復習 \(dueCount)", systemImage: "arrow.clockwise.circle.fill")
                         Label("新しく \(newCount)", systemImage: "sparkles")
                     }
                     .font(.subheadline.weight(.medium))

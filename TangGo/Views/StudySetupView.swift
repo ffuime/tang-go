@@ -251,7 +251,7 @@ struct StudySetupView: View {
     private var settings: some View {
         VStack(spacing: 0) {
             if request.sources.count > 1 {
-                row(icon: "tray.full", title: "範囲") {
+                row(icon: "tray.full.fill", title: "範囲") {
                     Menu {
                         Picker("範囲", selection: $sourceIndex) {
                             ForEach(Array(request.sources.enumerated()), id: \.offset) { i, s in
@@ -269,7 +269,7 @@ struct StudySetupView: View {
                 Divider().padding(.leading, 52)
             }
 
-            row(icon: "number", title: "出題数") {
+            row(icon: "number.circle.fill", title: "出題数") {
                 HStack(spacing: 6) {
                     TextField("\(sourceWords.count)", text: $countText)
                         .keyboardType(.numberPad)
@@ -291,7 +291,7 @@ struct StudySetupView: View {
             }
             Divider().padding(.leading, 52)
 
-            row(icon: "arrow.left.arrow.right", title: "テスト対象") {
+            row(icon: "arrow.left.arrow.right.circle.fill", title: "テスト対象") {
                 Picker("テスト対象", selection: $directionRaw) {
                     ForEach(Direction.allCases) { d in
                         Text(d.title).tag(d.rawValue)
@@ -311,7 +311,7 @@ struct StudySetupView: View {
             }
             Divider().padding(.leading, 52)
 
-            row(icon: "arrow.up.arrow.down", title: "出題順") {
+            row(icon: "arrow.up.arrow.down.circle.fill", title: "出題順") {
                 Picker("出題順", selection: $orderRaw) {
                     ForEach(QuestionOrder.allCases) { o in
                         Text(o.title).tag(o.rawValue)

@@ -31,19 +31,19 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle(isOn: $hesitation) { Label("迷い判定", systemImage: "clock.badge.questionmark") }
+                    Toggle(isOn: $hesitation) { Label("迷い判定", systemImage: "clock.badge.questionmark.fill") }
                 } footer: {
                     Text("正解しても答えるまでに時間がかかった単語は「あやしい」として、翌日にもう一度出します。")
                 }
 
                 Section {
-                    Toggle(isOn: $autoSpeak) { Label("英語を自動で読み上げ", systemImage: "speaker.wave.2") }
+                    Toggle(isOn: $autoSpeak) { Label("英語を自動で読み上げ", systemImage: "speaker.wave.2.fill") }
                 }
 
                 Section("記録") {
-                    LabeledContent { Text("\(words.count)語") } label: { Label("登録した単語", systemImage: "text.book.closed") }
-                    LabeledContent { Text("\(words.filter(\.isMastered).count)語") } label: { Label("覚えた単語", systemImage: "checkmark.seal") }
-                    LabeledContent { Text("\(Streak.current(from: studyDays))日") } label: { Label("連続学習", systemImage: "flame") }
+                    LabeledContent { Text("\(words.count)語") } label: { Label("登録した単語", systemImage: "text.book.closed.fill") }
+                    LabeledContent { Text("\(words.filter(\.isMastered).count)語") } label: { Label("覚えた単語", systemImage: "checkmark.seal.fill") }
+                    LabeledContent { Text("\(Streak.current(from: studyDays))日") } label: { Label("連続学習", systemImage: "flame.fill") }
                 }
             }
             .navigationTitle("設定")

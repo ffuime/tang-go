@@ -73,6 +73,7 @@ enum Pref {
     static let lastCount = "lastCount"
     static let lastSource = "lastSource"
     static let studyDays = "studyDays"
+    static let customTokens = "customTokens"
 }
 
 extension Date {
@@ -126,5 +127,17 @@ enum Streak {
 
     static func studiedToday(_ stored: String) -> Bool {
         stored.split(separator: ",").last.map(String.init) == formatter.string(from: Date())
+    }
+}
+
+/// 古いデータの変換
+enum Migration {
+    /// 「後ろに続く語」（followers）を英語の文中の〔 〕に移す
+    static func run(_ context: ModelContext) {
+        let words = (try? context.fetch(FetchDescriptor<Word>())) ?? []
+        for w in words where !w.followers.isEmpty {
+            w.english = ([w.english] + w.followers.map(Tokens.wrap)).joined(separator: " ")
+            w.followers = []
+        }
     }
 }
