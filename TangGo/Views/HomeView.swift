@@ -116,6 +116,7 @@ struct HomeView: View {
             .contentMargins(.bottom, 100, for: .scrollContent)
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Tang-go")
+            .sidebarRoot(.tango)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "全フォルダの単語を検索")
             .navigationDestination(for: Deck.self) { deck in
                 DeckDetailView(deck: deck)

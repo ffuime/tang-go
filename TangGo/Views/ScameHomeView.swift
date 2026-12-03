@@ -43,6 +43,7 @@ struct ScameHomeView: View {
             }
             .contentMargins(.bottom, 100, for: .scrollContent)
             .background(Color(.systemGroupedBackground))
+            .sidebarRoot(.scame)
             .navigationTitle(selecting ? "\(selection.count)枚を選択" : "Scame")
             .toolbar { toolbarContent }
             .overlay(alignment: .bottom) { bottomBar }

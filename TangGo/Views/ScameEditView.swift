@@ -13,7 +13,10 @@ struct ScameEditFlow: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            ZStack {
+                // 下の画面が透けないように不透明な背景を敷く
+                Color(.systemGroupedBackground)
+                    .ignoresSafeArea()
                 if let prepared {
                     CleanView(prepared: prepared, onBack: { self.prepared = nil }, onSave: save)
                 } else if let source {
@@ -38,6 +41,7 @@ struct ScameEditFlow: View {
             }
             .disabled(working)
         }
+        .presentationBackground(Color(.systemGroupedBackground))
         .task(id: index) { await prepare() }
     }
 
@@ -85,7 +89,9 @@ private struct CornerView: View {
     @Binding var shape: PageShape
     let onNext: () -> Void
     @State private var showBends = false
-    @State private var dragStart: CGPoint?
+    /// ドラッグ中の点（0〜3 は角、4〜7 は辺の中央）と、動かし始めの位置
+    @State private var active: Int?
+    @State private var dragStart = CGPoint.zero
 
     var body: some View {
         VStack(spacing: 12) {
@@ -98,28 +104,14 @@ private struct CornerView: View {
                         .position(x: frame.midX, y: frame.midY)
                     outline(frame)
                         .stroke(Color.appAccent, lineWidth: 2)
-                    ForEach(0..<4, id: \.self) { i in
-                        handle(at: screen(shape.corners[i], frame), size: 22) { moved in
-                            shape.corners[i] = moved
-                        } start: {
-                            shape.corners[i]
-                        } frame: {
-                            frame
-                        }
-                    }
-                    if showBends {
-                        ForEach(0..<4, id: \.self) { i in
-                            handle(at: screen(middle(i), frame), size: 16) { moved in
-                                let base = straightMiddle(i)
-                                shape.bends[i] = CGSize(width: moved.x - base.x, height: moved.y - base.y)
-                            } start: {
-                                middle(i)
-                            } frame: {
-                                frame
-                            }
-                        }
+                    ForEach(handles, id: \.self) { i in
+                        dot(i)
+                            .position(screen(point(i), frame))
                     }
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .contentShape(Rectangle())
+                .gesture(drag(frame))
             }
             .padding(16)
 
@@ -212,30 +204,56 @@ private struct CornerView: View {
         return path
     }
 
-    /// 指の位置に飛ばず、動かした量だけ点を動かす
-    private func handle(at position: CGPoint, size: CGFloat,
-                        move: @escaping (CGPoint) -> Void,
-                        start: @escaping () -> CGPoint,
-                        frame: @escaping () -> CGRect) -> some View {
-        Circle()
-            .fill(Color.white.opacity(0.85))
+    private var handles: [Int] {
+        Array(0..<(showBends ? 8 : 4))
+    }
+
+    private func point(_ i: Int) -> CGPoint {
+        i < 4 ? shape.corners[i] : middle(i - 4)
+    }
+
+    private func dot(_ i: Int) -> some View {
+        let size: CGFloat = i < 4 ? 22 : 16
+        return Circle()
+            .fill(active == i ? Color.appAccent : Color.white.opacity(0.85))
             .overlay(Circle().stroke(Color.appAccent, lineWidth: 3))
             .frame(width: size, height: size)
-            .frame(width: 44, height: 44)
-            .contentShape(Circle())
-            .position(position)
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .onChanged { value in
-                        let origin = dragStart ?? start()
-                        dragStart = origin
-                        let rect = frame()
-                        let x = origin.x + value.translation.width / rect.width
-                        let y = origin.y + value.translation.height / rect.height
-                        move(CGPoint(x: min(max(x, 0), 1), y: min(max(y, 0), 1)))
-                    }
-                    .onEnded { _ in dragStart = nil }
-            )
+    }
+
+    private func nearest(to location: CGPoint, _ frame: CGRect) -> Int {
+        func distance(_ i: Int) -> CGFloat {
+            let p = screen(point(i), frame)
+            return hypot(p.x - location.x, p.y - location.y)
+        }
+        return handles.min { distance($0) < distance($1) } ?? 0
+    }
+
+    /// 触った所に一番近い点を、指を動かした量だけ動かす
+    private func drag(_ frame: CGRect) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let i: Int
+                if let active {
+                    i = active
+                } else {
+                    i = nearest(to: value.startLocation, frame)
+                    active = i
+                    dragStart = point(i)
+                }
+                let x = dragStart.x + value.translation.width / frame.width
+                let y = dragStart.y + value.translation.height / frame.height
+                move(i, to: CGPoint(x: min(max(x, 0), 1), y: min(max(y, 0), 1)))
+            }
+            .onEnded { _ in active = nil }
+    }
+
+    private func move(_ i: Int, to moved: CGPoint) {
+        if i < 4 {
+            shape.corners[i] = moved
+        } else {
+            let base = straightMiddle(i - 4)
+            shape.bends[i - 4] = CGSize(width: moved.x - base.x, height: moved.y - base.y)
+        }
     }
 }
 
