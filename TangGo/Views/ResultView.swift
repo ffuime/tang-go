@@ -7,6 +7,33 @@ struct ResultView: View {
 
     var body: some View {
         List {
+            if let time = session.matchTime {
+                Section {
+                    let best = UserDefaults.standard.double(forKey: "matchBest-\(session.total)")
+                    HStack(alignment: .firstTextBaseline) {
+                        Image(systemName: "timer")
+                            .foregroundStyle(.indigo)
+                        Text(String(format: "%.1f秒", time))
+                            .font(.system(size: 34, weight: .heavy, design: .rounded).monospacedDigit())
+                        Spacer()
+                        if best > 0 {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                if abs(best - time) < 0.05 {
+                                    Label("ベスト更新！", systemImage: "trophy.fill")
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(.orange)
+                                } else {
+                                    Text(String(format: "ベスト %.1f秒", best))
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text("\(session.total)問").font(.caption).foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                }
+            }
+
             Section {
                 if session.count(.forgot) == 0 && session.count(.unsure) == 0 && !session.results.isEmpty {
                     Label("パーフェクト！", systemImage: "party.popper.fill")

@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import SwiftData
+import PhotosUI
 
 // MARK: - ツールバーのアイコンボタン
 
@@ -298,6 +299,7 @@ struct WordEditView: View {
                             .submitLabel(.next)
                             .onSubmit(englishSubmitted)
                         if AutoTranslate.isTranslatable(spokenEnglish) {
+                            DictionaryButton(term: Tokens.strip(english))
                             SpeakButton(text: spokenEnglish)
                         }
                     }
@@ -577,10 +579,18 @@ struct WordEditView: View {
 // MARK: - まとめ登録
 
 struct BulkAddView: View {
+    enum StartSource { case none, camera, photos }
+
     let deck: Deck
+    var startSource: StartSource = .none
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
+    @State private var showCamera = false
+    @State private var showPhotos = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var recognizing = false
+    @State private var ocrLines: OCRResult?
     @State private var text = ""
     @State private var skipDuplicates = true
     @State private var translated: [String: String] = [:]
@@ -649,6 +659,19 @@ struct BulkAddView: View {
                             Image(systemName: "doc.on.clipboard.fill").font(.title3)
                         }
                         .accessibilityLabel("貼り付け")
+                        if CameraPicker.isAvailable {
+                            Button { showCamera = true } label: {
+                                Image(systemName: "camera.fill").font(.title3)
+                            }
+                            .accessibilityLabel("カメラで読み取る")
+                        }
+                        Button { showPhotos = true } label: {
+                            Image(systemName: "photo.fill").font(.title3)
+                        }
+                        .accessibilityLabel("写真から読み取る")
+                        if recognizing {
+                            ProgressView()
+                        }
                         Spacer()
                         if !text.isEmpty {
                             Button(role: .destructive) { text = "" } label: {
@@ -724,6 +747,34 @@ struct BulkAddView: View {
                 }
             }
             .animation(.snappy(duration: 0.2), value: editorFocused)
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraPicker { image in recognize(image) }
+                    .ignoresSafeArea()
+            }
+            .photosPicker(isPresented: $showPhotos, selection: $photoItem, matching: .images)
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                        recognize(image)
+                    }
+                    photoItem = nil
+                }
+            }
+            .sheet(item: $ocrLines) { r in
+                OCRSelectView(lines: r.lines) { picked in
+                    let joined = picked.joined(separator: "\n")
+                    text = text.isEmpty ? joined : text + "\n" + joined
+                }
+            }
+            .onAppear {
+                switch startSource {
+                case .camera:
+                    if CameraPicker.isAvailable { showCamera = true } else { showPhotos = true }
+                case .photos: showPhotos = true
+                case .none: break
+                }
+            }
             .background {
                 if #available(iOS 18.0, *) {
                     BatchTranslator(texts: needsTranslation) { result in
@@ -731,6 +782,20 @@ struct BulkAddView: View {
                     }
                 }
             }
+        }
+    }
+
+    struct OCRResult: Identifiable {
+        let id = UUID()
+        let lines: [String]
+    }
+
+    private func recognize(_ image: UIImage) {
+        recognizing = true
+        Task {
+            let lines = await TextRecognizer.recognize(image)
+            recognizing = false
+            ocrLines = OCRResult(lines: lines)
         }
     }
 

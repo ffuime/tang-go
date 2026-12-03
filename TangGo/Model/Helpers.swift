@@ -49,14 +49,14 @@ final class Speaker {
     static let shared = Speaker()
     private let synth = AVSpeechSynthesizer()
 
-    func speak(_ text: String) {
+    func speak(_ text: String, rate: Float = 0.45) {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         try? session.setActive(true)
         synth.stopSpeaking(at: .immediate)
         let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(language: "en-US")
-        u.rate = 0.45
+        u.rate = rate
         synth.speak(u)
     }
 }
@@ -74,6 +74,7 @@ enum Pref {
     static let lastSource = "lastSource"
     static let studyDays = "studyDays"
     static let customTokens = "customTokens"
+    static let dailyStats = "dailyStats"
 }
 
 extension Date {
@@ -139,5 +140,102 @@ enum Migration {
             w.english = ([w.english] + w.followers.map(Tokens.wrap)).joined(separator: " ")
             w.followers = []
         }
+    }
+}
+
+/// 日ごとの学習記録（カレンダー・グラフ用）
+struct DayStat: Codable {
+    var answered = 0
+    var correct = 0
+}
+
+enum StudyStats {
+    static func dayKey(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
+    }
+
+    static func load(_ stored: String? = nil) -> [String: DayStat] {
+        let raw = stored ?? UserDefaults.standard.string(forKey: Pref.dailyStats) ?? ""
+        guard let data = raw.data(using: .utf8),
+              let dict = try? JSONDecoder().decode([String: DayStat].self, from: data) else { return [:] }
+        return dict
+    }
+
+    static func record(correct: Bool, on date: Date = Date()) {
+        var dict = load()
+        let key = dayKey(date)
+        var stat = dict[key] ?? DayStat()
+        stat.answered += 1
+        if correct { stat.correct += 1 }
+        dict[key] = stat
+        if let data = try? JSONEncoder().encode(dict), let s = String(data: data, encoding: .utf8) {
+            UserDefaults.standard.set(s, forKey: Pref.dailyStats)
+        }
+    }
+
+    /// これまでの最長連続日数
+    static func bestStreak(_ dict: [String: DayStat]) -> Int {
+        let cal = Calendar.current
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        let days = dict.filter { $0.value.answered > 0 }.keys.compactMap { f.date(from: $0) }.sorted()
+        var best = 0, run = 0
+        var prev: Date?
+        for d in days {
+            if let p = prev, let next = cal.date(byAdding: .day, value: 1, to: p), cal.isDate(next, inSameDayAs: d) {
+                run += 1
+            } else {
+                run = 1
+            }
+            best = max(best, run)
+            prev = d
+        }
+        return best
+    }
+}
+
+/// 例文の穴埋め
+enum Cloze {
+    struct Blank {
+        let before: String
+        let answer: String
+        let after: String
+    }
+
+    /// 例文の中から単語（活用形も）を探して空欄にする
+    static func make(for word: Word) -> Blank? {
+        let example = word.example
+        guard !example.isEmpty else { return nil }
+        let target = word.answerEnglish.trimmingCharacters(in: .whitespaces)
+        guard !target.isEmpty else { return nil }
+
+        // そのまま含まれている
+        if let r = example.range(of: target, options: [.caseInsensitive, .diacriticInsensitive]) {
+            return Blank(before: String(example[..<r.lowerBound]), answer: String(example[r]), after: String(example[r.upperBound...]))
+        }
+        // 1語なら活用形（decide → decided, study → studies）を探す
+        guard !target.contains(" ") else { return nil }
+        let lower = target.lowercased()
+        var stem = lower
+        if stem.hasSuffix("e") || stem.hasSuffix("y") { stem.removeLast() }
+        guard stem.count >= 3 else { return nil }
+        var result: Blank?
+        example.enumerateSubstrings(in: example.startIndex..<example.endIndex, options: .byWords) { sub, range, _, stop in
+            guard let sub else { return }
+            let w = sub.lowercased()
+            if w.hasPrefix(stem) && w.count <= lower.count + 4 {
+                result = Blank(before: String(example[..<range.lowerBound]), answer: sub, after: String(example[range.upperBound...]))
+                stop = true
+            }
+        }
+        return result
     }
 }

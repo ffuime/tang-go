@@ -12,7 +12,9 @@ struct StudySessionView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let word = session.current {
+                if session.mode == .match && !session.isFinished {
+                    MatchGameView(session: session)
+                } else if let word = session.current {
                     VStack(spacing: 0) {
                         progressBar
                         question(for: word)
@@ -93,6 +95,12 @@ struct StudySessionView: View {
             SpellingQuestion(word: word, session: session)
         case .arrange:
             ArrangeQuestion(word: word, session: session)
+        case .listening:
+            SpellingQuestion(word: word, session: session)
+        case .cloze:
+            ClozeQuestion(word: word, session: session)
+        case .match:
+            EmptyView()
         }
     }
 }
@@ -156,6 +164,7 @@ struct AnswerDetail: View {
                     .font(.system(.title, design: .rounded).bold())
                     .multilineTextAlignment(.center)
                 SpeakButton(text: word.spokenEnglish)
+                DictionaryButton(term: word.answerEnglish)
             }
             TokenText(word.meaning)
                 .font(.title3.weight(.medium))
@@ -192,7 +201,7 @@ struct FlagToggle: View {
     }
 }
 
-private struct NextButton: View {
+struct NextButton: View {
     var title = "次へ"
     var tint: Color = .accentColor
     let action: () -> Void
@@ -604,13 +613,46 @@ struct SpellingQuestion: View {
     @State private var hintLevel = 0
     @FocusState private var focused: Bool
 
-    private var isJaToEn: Bool { session.direction == .jaToEn }
+    private var isListening: Bool { session.mode == .listening }
+    private var isJaToEn: Bool { session.direction == .jaToEn || isListening }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
                 VStack(spacing: 10) {
-                    PromptView(word: word, direction: session.direction)
+                    if isListening {
+                        HStack(spacing: 24) {
+                            Button {
+                                Speaker.shared.speak(word.spokenEnglish)
+                            } label: {
+                                Image(systemName: "speaker.wave.3.fill")
+                                    .font(.system(size: 34, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 88, height: 88)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .glassCircle(tint: session.mode.tint)
+                            .accessibilityLabel("もう一度聞く")
+                            Button {
+                                Speaker.shared.speak(word.spokenEnglish, rate: 0.28)
+                            } label: {
+                                Image(systemName: "tortoise.fill")
+                                    .font(.system(size: 22, weight: .bold))
+                                    .foregroundStyle(session.mode.tint)
+                                    .frame(width: 58, height: 58)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .glassCircle()
+                            .accessibilityLabel("ゆっくり聞く")
+                        }
+                        Text("聞こえた英語を書こう")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        PromptView(word: word, direction: session.direction)
+                    }
                     if isJaToEn && Tokens.contains(word.english) {
                         Text("色の付いた語は書かなくてOK")
                             .font(.caption)
@@ -683,7 +725,11 @@ struct SpellingQuestion: View {
         }
         .onAppear {
             start = Date()
-            if autoSpeak && !isJaToEn { Speaker.shared.speak(word.spokenEnglish) }
+            if isListening {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { Speaker.shared.speak(word.spokenEnglish) }
+            } else if autoSpeak && !isJaToEn {
+                Speaker.shared.speak(word.spokenEnglish)
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focused = true }
         }
     }
@@ -708,7 +754,7 @@ struct SpellingQuestion: View {
             if isJaToEn {
                 let t = TextUtils.normalizeEnglish(typed)
                 if TextUtils.acceptableSpellings(for: word).contains(t) {
-                    let slow = hesitationOn && elapsed > Hesitation.limit(mode: .spelling, answer: word.answerEnglish)
+                    let slow = hesitationOn && elapsed > Hesitation.limit(mode: session.mode, answer: word.answerEnglish)
                     outcome = .correct(slow: slow || hintLevel > 0)
                 } else if TextUtils.isNearMiss(typed: typed, answer: word.answerEnglish) {
                     outcome = .nearMiss

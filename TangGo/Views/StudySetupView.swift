@@ -31,6 +31,8 @@ enum StudySources {
         if !flagged.isEmpty { list.append(StudySource(name: "苦手マーク", words: flagged)) }
         let missed = all.filter { $0.wrongCount > 0 || $0.nearMissCount > 0 || $0.hesitantCount > 0 }
         if !missed.isEmpty { list.append(StudySource(name: "間違えた・迷った", words: missed)) }
+        let stale = all.filter(StaleWords.isStale).sorted { ($0.lastReviewed ?? .distantPast) < ($1.lastReviewed ?? .distantPast) }
+        if !stale.isEmpty { list.append(StudySource(name: "しばらく見ていない", words: stale)) }
         if let extra { list.append(extra) }
         return list
     }
@@ -44,8 +46,14 @@ enum StudyLauncher {
         return min(n, total)
     }
 
+    /// その形式で出題できる単語だけ（穴埋めは例文があるものだけ）
+    static func usable(_ words: [Word], for mode: StudyMode) -> [Word] {
+        mode == .cloze ? words.filter { Cloze.make(for: $0) != nil } : words
+    }
+
     static func makeSession(words: [Word], mode: StudyMode, direction: Direction, order: QuestionOrder, countText: String, pool: [Word]) -> StudySession {
-        let picked = Array(order.apply(words).prefix(count(from: countText, total: words.count)))
+        let usableWords = usable(words, for: mode)
+        let picked = Array(order.apply(usableWords).prefix(count(from: countText, total: usableWords.count)))
         return StudySession(words: picked, mode: mode, direction: direction, pool: pool)
     }
 
@@ -54,15 +62,18 @@ enum StudyLauncher {
         let d = UserDefaults.standard
         var mode = StudyMode(rawValue: d.integer(forKey: Pref.lastMode)) ?? .card
         if mode == .choice && pool.count < 2 { mode = .card }
+        if mode == .cloze && !sources.contains(where: { !usable($0.words, for: .cloze).isEmpty }) { mode = .card }
         let direction = Direction(rawValue: d.integer(forKey: Pref.lastDirection)) ?? .enToJa
         let order = QuestionOrder(rawValue: d.integer(forKey: Pref.lastOrder)) ?? .shuffle
         let countText = d.string(forKey: Pref.lastCount) ?? ""
         let name = d.string(forKey: Pref.lastSource)
-        guard let source = sources.first(where: { $0.name == name && !$0.words.isEmpty }) ?? sources.first(where: { !$0.words.isEmpty }) else {
+        guard let source = sources.first(where: { $0.name == name && !usable($0.words, for: mode).isEmpty })
+                ?? sources.first(where: { !usable($0.words, for: mode).isEmpty }) else {
             return nil
         }
         let session = makeSession(words: source.words, mode: mode, direction: direction, order: order, countText: countText, pool: pool)
         session.showToast("前回の設定：\(mode.title)・\(source.name)・\(session.total)問")
+        if session.total == 0 { return nil }
         return session
     }
 }
@@ -141,7 +152,7 @@ struct StudySetupView: View {
 
     private var sourceWords: [Word] {
         guard request.sources.indices.contains(sourceIndex) else { return [] }
-        return request.sources[sourceIndex].words
+        return StudyLauncher.usable(request.sources[sourceIndex].words, for: mode)
     }
 
     private var questionCount: Int {
@@ -178,7 +189,7 @@ struct StudySetupView: View {
                 Button(action: start) {
                     HStack {
                         Image(systemName: "play.fill")
-                        Text(sourceWords.isEmpty ? "単語がありません" : "\(questionCount)問ではじめる")
+                        Text(sourceWords.isEmpty ? (mode == .cloze ? "例文がある単語がありません" : "単語がありません") : "\(questionCount)問ではじめる")
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity)
@@ -186,7 +197,7 @@ struct StudySetupView: View {
                 }
                 .primaryButton()
                 .tint(mode.tint)
-                .disabled(sourceWords.isEmpty || (mode == .choice && allWords.count < 2))
+                .disabled(sourceWords.isEmpty || (mode == .choice && allWords.count < 2) || (mode == .match && sourceWords.count < 2))
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
             }
@@ -301,8 +312,8 @@ struct StudySetupView: View {
                 .frame(width: 170)
                 .disabled(!mode.supportsDirection)
             }
-            if !mode.supportsDirection {
-                Text("並び替えは「あ → A」で出題します")
+            if let note = mode.fixedDirectionNote {
+                Text(note)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)

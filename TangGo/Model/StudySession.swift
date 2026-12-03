@@ -8,6 +8,9 @@ enum StudyMode: Int, CaseIterable, Identifiable {
     case choice = 1
     case spelling = 2
     case arrange = 3
+    case listening = 4
+    case match = 5
+    case cloze = 6
 
     var id: Int { rawValue }
     var title: String {
@@ -16,6 +19,9 @@ enum StudyMode: Int, CaseIterable, Identifiable {
         case .choice: return "選択問題"
         case .spelling: return "書き取り"
         case .arrange: return "並び替え"
+        case .listening: return "聞き取り"
+        case .match: return "マッチ"
+        case .cloze: return "例文穴埋め"
         }
     }
     var shortTitle: String {
@@ -24,6 +30,9 @@ enum StudyMode: Int, CaseIterable, Identifiable {
         case .choice: return "選択"
         case .spelling: return "書き取り"
         case .arrange: return "並び替え"
+        case .listening: return "聞き取り"
+        case .match: return "マッチ"
+        case .cloze: return "穴埋め"
         }
     }
     var icon: String {
@@ -32,6 +41,9 @@ enum StudyMode: Int, CaseIterable, Identifiable {
         case .choice: return "square.grid.2x2.fill"
         case .spelling: return "pencil.and.scribble"
         case .arrange: return "textformat.abc"
+        case .listening: return "ear.fill"
+        case .match: return "timer"
+        case .cloze: return "text.badge.minus"
         }
     }
     var summary: String {
@@ -40,6 +52,9 @@ enum StudyMode: Int, CaseIterable, Identifiable {
         case .choice: return "4つの中から選ぶ。混同しやすい単語が選択肢に混ざります"
         case .spelling: return "つづりを入力。1〜2文字違いは「惜しい」として区別"
         case .arrange: return "バラバラの文字（熟語は単語）をタップして並べる"
+        case .listening: return "音声だけを聞いて、つづりを書く"
+        case .match: return "英語と意味のペアをタイムアタックで消していく"
+        case .cloze: return "例文の空欄に入る単語を書く（例文がある単語だけ）"
         }
     }
     var tint: Color {
@@ -48,10 +63,23 @@ enum StudyMode: Int, CaseIterable, Identifiable {
         case .choice: return .purple
         case .spelling: return .orange
         case .arrange: return .teal
+        case .listening: return .pink
+        case .match: return .indigo
+        case .cloze: return .green
         }
     }
-    /// 向きを選べるか（並び替えは あ→A のみ）
-    var supportsDirection: Bool { self != .arrange }
+    /// 向きを選べるか
+    var supportsDirection: Bool { self == .card || self == .choice || self == .spelling }
+
+    var fixedDirectionNote: String? {
+        switch self {
+        case .arrange: return "並び替えは「あ → A」で出題します"
+        case .listening: return "聞き取りは音声からつづりを書きます"
+        case .match: return "マッチは英語と意味を両方並べます"
+        case .cloze: return "穴埋めは例文の空欄に英語を書きます"
+        default: return nil
+        }
+    }
 }
 
 enum Direction: Int, CaseIterable, Identifiable {
@@ -131,6 +159,9 @@ final class StudySession {
         self.total = unique.count
     }
 
+    /// 最初に渡された単語（マッチで使う）
+    var initialWords: [Word] { Array(queue.prefix(total)) }
+
     var current: Word? { index < queue.count ? queue[index] : nil }
     var isFinished: Bool { index >= queue.count }
     var answeredCount: Int { answeredIDs.count }
@@ -142,6 +173,7 @@ final class StudySession {
         if !answeredIDs.contains(w.uid) {
             answeredIDs.insert(w.uid)
             Streak.markToday()
+            StudyStats.record(correct: grade == .know)
             SRS.apply(grade, to: w)
             if nearMiss { w.nearMissCount += 1 }
             results.append(AnswerRecord(word: w, grade: grade, nearMiss: nearMiss, hesitated: hesitated))
@@ -158,6 +190,21 @@ final class StudySession {
         }
         index += 1
     }
+
+    /// まとめて記録して終わる（マッチ用）
+    func finishAll(_ grades: [(Word, Grade)]) {
+        for (w, g) in grades where !answeredIDs.contains(w.uid) {
+            answeredIDs.insert(w.uid)
+            Streak.markToday()
+            StudyStats.record(correct: g == .know)
+            SRS.apply(g, to: w)
+            results.append(AnswerRecord(word: w, grade: g, nearMiss: false, hesitated: false))
+        }
+        index = queue.count
+    }
+
+    /// マッチのタイム（秒）
+    var matchTime: TimeInterval?
 
     /// 記録せずに後回し（1回だけ最後に回す）
     func skip() {
@@ -194,6 +241,9 @@ enum Hesitation {
         case .choice: return 7
         case .spelling: return 5 + 0.7 * Double(answer.count)
         case .arrange: return 6 + 0.8 * Double(answer.count)
+        case .listening: return 6 + 0.7 * Double(answer.count)
+        case .cloze: return 6 + 0.7 * Double(answer.count)
+        case .match: return 999
         }
     }
 }
