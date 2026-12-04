@@ -827,18 +827,28 @@ enum CSV {
         // 見出し行があれば列の位置をそこから決める
         var index: [String: Int] = ["english": 0, "meaning": 1, "partOfSpeech": 2, "example": 3, "memo": 4, "flagged": 5]
         let first = rows[0].map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-        let aliases: [String: [String]] = [
-            "english": ["english", "英語", "単語", "word", "term"],
-            "meaning": ["meaning", "意味", "日本語", "definition"],
-            "partOfSpeech": ["partofspeech", "品詞", "pos"],
-            "example": ["example", "例文"],
-            "memo": ["memo", "メモ", "note"],
-            "flagged": ["flagged", "苦手"]
+        // 見出しの言葉から列を決める（「英熟語」「和訳」のような書き方にも対応）
+        let keywords: [(key: String, words: [String])] = [
+            ("example", ["example", "例文"]),
+            ("partOfSpeech", ["partofspeech", "品詞", "pos", "分類"]),
+            ("memo", ["memo", "メモ", "note", "備考"]),
+            ("flagged", ["flagged", "苦手"]),
+            ("meaning", ["meaning", "意味", "訳", "日本語", "definition", "back", "裏", "答"]),
+            ("english", ["english", "英", "単語", "熟語", "語句", "用語", "word", "term", "phrase", "front", "表", "問"])
         ]
-        if first.contains(where: { cell in aliases.values.contains { $0.contains(cell) } }) {
-            for (key, names) in aliases {
-                if let i = first.firstIndex(where: { names.contains($0) }) { index[key] = i } else { index[key] = -1 }
+        func key(for header: String) -> String? {
+            keywords.first { k in k.words.contains { header.contains($0) } }?.key
+        }
+        if first.contains(where: { key(for: $0) != nil }) {
+            index = [:]
+            for (i, h) in first.enumerated() {
+                if let k = key(for: h), index[k] == nil { index[k] = i }
             }
+            // 英語・意味の列が見つからなければ、残っている左の列から順に当てる
+            let used = Set(index.values)
+            var free = first.indices.filter { !used.contains($0) }
+            if index["english"] == nil, !free.isEmpty { index["english"] = free.removeFirst() }
+            if index["meaning"] == nil, !free.isEmpty { index["meaning"] = free.removeFirst() }
             rows.removeFirst()
         }
         func cell(_ r: [String], _ key: String) -> String {
