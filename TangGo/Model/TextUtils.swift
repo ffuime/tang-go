@@ -319,6 +319,83 @@ enum Tokens {
     }
 }
 
+extension Tokens {
+    private static let doFamily: Set<String> = ["do", "doing", "done"]
+
+    private static func regexReplace(_ s: String, _ pattern: String, _ template: String) -> String {
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return s }
+        return re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: template)
+    }
+
+    private static func matches(_ s: String, _ pattern: String) -> [String] {
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        return re.matches(in: s, range: NSRange(s.startIndex..., in: s)).compactMap { m in
+            Range(m.range(at: 1), in: s).map { String(s[$0]) }
+        }
+    }
+
+    /// 「cannot but do」「rob 人 of 物」「doせざるを得ない」の do・〜・人・物・A・B・S・V などを〔 〕にする（one's はそのまま）
+    /// 書き取りや並び替えでは〔 〕の語を書かなくてよくなる
+    static func autoWrap(english: String, meaning: String) -> (english: String, meaning: String) {
+        guard !contains(english), !contains(meaning) else { return (english, meaning) }
+        var en = english
+        var wrapped = Set<String>()
+
+        // 〜（~）
+        if en.range(of: "[~〜～]", options: .regularExpression) != nil {
+            en = regexReplace(en, "[~〜～]", "〔〜〕")
+            wrapped.insert("〜")
+        }
+
+        // 英語の置き換え語。do / doing / done は先頭にあるとき（do away with など）は本物の動詞なのでそのまま
+        // do / doing / done は最後の語か、後ろが〜・人・物・A・B のときだけ（have nothing to do with などは本物の動詞）
+        let asciiPattern = "(?<![A-Za-z'’])(do|doing|done|S|V|A|B)(?![A-Za-z'’])"
+        let placeholders: Set<String> = ["〔〜〕", "人", "物", "A", "B"]
+        let words = en.split(separator: " ").map(String.init)
+        var rebuilt: [String] = []
+        for (i, w) in words.enumerated() {
+            let found = matches(w, asciiPattern)
+            let isLast = i == words.count - 1
+            let nextIsPlaceholder = i + 1 < words.count && placeholders.contains(words[i + 1])
+            let doOK = i > 0 && (isLast || nextIsPlaceholder)
+            if let t = found.first, !doFamily.contains(t) || doOK {
+                rebuilt.append(regexReplace(w, asciiPattern, "〔$1〕"))
+                wrapped.insert(t)
+            } else {
+                rebuilt.append(w)
+            }
+        }
+        en = rebuilt.joined(separator: " ")
+
+        // 日本語の置き換え語（単独で書かれているときだけ）
+        for t in ["人", "物", "名詞", "形容詞", "副詞", "動詞", "数字"] {
+            let pattern = "(^|\\s)\(t)(?=\\s|$)"
+            if en.range(of: pattern, options: .regularExpression) != nil {
+                en = regexReplace(en, pattern, "$1〔\(t)〕")
+                wrapped.insert(t)
+            }
+        }
+
+        // 意味の側は、英語で〔 〕にした語だけ
+        var ja = meaning
+        if wrapped.contains("〜") {
+            ja = regexReplace(ja, "[~〜～]", "〔〜〕")
+        }
+        let asciiTargets = wrapped.filter { $0.allSatisfy(\.isASCII) }
+        let jaAscii = asciiTargets.contains(where: { doFamily.contains($0) }) ? asciiTargets.union(doFamily) : asciiTargets
+        if !jaAscii.isEmpty {
+            let alt = jaAscii.sorted { $0.count > $1.count }.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
+            ja = regexReplace(ja, "(?<![A-Za-z'’])(\(alt))(?![A-Za-z'’])", "〔$1〕")
+        }
+        for t in ["人", "物"] where wrapped.contains(t) {
+            if let r = ja.range(of: t) {
+                ja.replaceSubrange(r, with: "〔\(t)〕")
+            }
+        }
+        return (en, ja)
+    }
+}
+
 extension Word {
     /// 答えるときの英語（〔 〕なし）
     var answerEnglish: String { Tokens.strip(english) }

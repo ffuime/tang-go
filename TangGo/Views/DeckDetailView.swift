@@ -474,7 +474,8 @@ struct DeckDetailView: View {
             let key = TextUtils.normalizeEnglish(row.english)
             guard !key.isEmpty, !row.meaning.isEmpty, !existing.contains(key) else { continue }
             existing.insert(key)
-            let w = Word(english: row.english, meaning: row.meaning, partOfSpeech: row.partOfSpeech, example: row.example, memo: row.memo)
+            let pair = Subject.isEnglish(deck.subject) ? Tokens.autoWrap(english: row.english, meaning: row.meaning) : (english: row.english, meaning: row.meaning)
+            let w = Word(english: pair.english, meaning: pair.meaning, partOfSpeech: row.partOfSpeech, example: row.example, memo: row.memo)
             w.flagged = row.flagged
             w.createdAt = base.addingTimeInterval(Double(added) * 0.001)
             context.insert(w)

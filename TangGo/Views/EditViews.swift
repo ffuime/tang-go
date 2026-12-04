@@ -785,6 +785,11 @@ struct BulkAddView: View {
             if l.meaning.isEmpty, let t = translated[l.english], !t.isEmpty {
                 l.meaning = t
             }
+            if isEnglish {
+                let pair = Tokens.autoWrap(english: l.english, meaning: l.meaning)
+                l.english = pair.english
+                l.meaning = pair.meaning
+            }
             return l
         }
     }
@@ -884,7 +889,7 @@ struct BulkAddView: View {
                             let auto = translated[line.english] != nil && translated[line.english] == line.meaning
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(line.english.isEmpty ? "（英語なし）" : line.english)
+                                    TokenText(line.english.isEmpty ? "（英語なし）" : line.english)
                                         .font(.headline)
                                     HStack(spacing: 4) {
                                         if auto {
