@@ -5,13 +5,14 @@ import Observation
 // MARK: - 左のサイドバー（アプリ一覧）
 
 enum MiniApp: String, CaseIterable, Identifiable {
-    case tango, scame
+    case tango, scame, endless
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .tango: return "Tang-go"
         case .scame: return "Scame"
+        case .endless: return "Endless×Infinite"
         }
     }
 
@@ -19,6 +20,7 @@ enum MiniApp: String, CaseIterable, Identifiable {
         switch self {
         case .tango: return "character.book.closed.fill"
         case .scame: return "doc.viewfinder.fill"
+        case .endless: return "infinity"
         }
     }
 
@@ -26,6 +28,7 @@ enum MiniApp: String, CaseIterable, Identifiable {
         switch self {
         case .tango: return "単語帳"
         case .scame: return "プリントのスキャン"
+        case .endless: return "エンドレス無双ゲーム"
         }
     }
 
@@ -33,6 +36,7 @@ enum MiniApp: String, CaseIterable, Identifiable {
         switch self {
         case .tango: return .appAccent
         case .scame: return .orange
+        case .endless: return .pink
         }
     }
 }
@@ -343,7 +347,8 @@ struct AppContainer: View {
         .background {
             SidebarPan(
                 isOpen: { open },
-                isAtRoot: { SidebarRoots.shared.isAtRoot(app) },
+                // ゲーム中は横になぞる操作に使うので、端からのスワイプでは開かない（メニューから開く）
+                isAtRoot: { app == .endless ? false : SidebarRoots.shared.isAtRoot(app) },
                 onBegin: grab,
                 onChange: { x in position = min(max(dragBase + x, 0), width) },
                 onEnd: release
@@ -365,6 +370,10 @@ struct AppContainer: View {
                 .opacity(app == .scame ? 1 : 0)
                 .allowsHitTesting(app == .scame)
                 .accessibilityHidden(app != .scame)
+            EndlessView(active: app == .endless && !open)
+                .opacity(app == .endless ? 1 : 0)
+                .allowsHitTesting(app == .endless)
+                .accessibilityHidden(app != .endless)
         }
     }
 
