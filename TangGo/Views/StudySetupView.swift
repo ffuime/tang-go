@@ -170,6 +170,10 @@ struct StudySetupView: View {
         return StudyLauncher.usable(request.sources[sourceIndex].words, for: mode)
     }
 
+    private var canStart: Bool {
+        !sourceWords.isEmpty && !(mode == .choice && allWords.count < 2) && !(mode == .match && sourceWords.count < 2)
+    }
+
     private var questionCount: Int {
         StudyLauncher.count(from: countText, total: sourceWords.count)
     }
@@ -212,7 +216,7 @@ struct StudySetupView: View {
                 }
                 .primaryButton()
                 .tint(mode.tint)
-                .disabled(sourceWords.isEmpty || (mode == .choice && allWords.count < 2) || (mode == .match && sourceWords.count < 2))
+                .disabled(!canStart)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
             }
@@ -241,11 +245,14 @@ struct StudySetupView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 14) {
                     ForEach(modes) { m in
-                        ModeCard(mode: m, selected: m == mode)
+                        ModeCard(mode: m, selected: m == mode, startable: !sourceWords.isEmpty)
                             .containerRelativeFrame(.horizontal)
                             .id(m.rawValue)
                             .onTapGesture {
-                                withAnimation(.snappy) { pagedMode = m.rawValue }
+                                // カードをタップするとその形式ですぐ始める
+                                modeRaw = m.rawValue
+                                pagedMode = m.rawValue
+                                if canStart { start() }
                             }
                             .scrollTransition(.interactive, axis: .horizontal) { content, phase in
                                 content
@@ -261,14 +268,19 @@ struct StudySetupView: View {
             .scrollPosition(id: $pagedMode, anchor: .center)
             .frame(height: 200)
 
-            HStack(spacing: 7) {
-                ForEach(modes) { m in
-                    Capsule()
-                        .fill(m == mode ? m.tint : Color(.tertiarySystemFill))
-                        .frame(width: m == mode ? 20 : 7, height: 7)
-                }
-            }
-            .animation(.snappy, value: modeRaw)
+            PageControl(
+                count: modes.count,
+                current: Binding(
+                    get: { modes.firstIndex(of: mode) ?? 0 },
+                    set: { i in
+                        guard modes.indices.contains(i) else { return }
+                        withAnimation(.snappy) { pagedMode = modes[i].rawValue }
+                    }
+                ),
+                tint: mode.tint
+            )
+            .frame(height: 28)
+            .fixedSize()
         }
         .padding(.top, 10)
     }
@@ -319,33 +331,35 @@ struct StudySetupView: View {
             Divider().padding(.leading, 52)
 
             row(icon: "arrow.left.arrow.right.circle.fill", title: "テスト対象") {
-                Picker("テスト対象", selection: $directionRaw) {
-                    ForEach(Direction.allCases) { d in
-                        Text(Subject.directionTitle(d, subject: subject)).tag(d.rawValue)
+                if let note = mode.fixedDirectionNote {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                } else {
+                    Picker("テスト対象", selection: $directionRaw) {
+                        ForEach(Direction.allCases) { d in
+                            Text(Subject.directionTitle(d, subject: subject)).tag(d.rawValue)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .frame(width: 170)
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 170)
-                .disabled(!mode.supportsDirection)
-            }
-            if let note = mode.fixedDirectionNote {
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
             }
             Divider().padding(.leading, 52)
 
             row(icon: "arrow.up.arrow.down.circle.fill", title: "出題順") {
                 Picker("出題順", selection: $orderRaw) {
                     ForEach(QuestionOrder.allCases) { o in
-                        Text(o.title).tag(o.rawValue)
+                        Image(systemName: o.icon)
+                            .accessibilityLabel(o.title)
+                            .tag(o.rawValue)
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 210)
+                .frame(width: 170)
             }
         }
         .surface()
@@ -366,7 +380,7 @@ struct StudySetupView: View {
             content()
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .frame(height: 56)
     }
 
     private func start() {
@@ -381,6 +395,7 @@ struct StudySetupView: View {
 private struct ModeCard: View {
     let mode: StudyMode
     let selected: Bool
+    var startable = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -393,11 +408,23 @@ private struct ModeCard: View {
             Text(mode.title)
                 .font(.title3.bold())
                 .foregroundStyle(.white)
-            Text(mode.summary)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.88))
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .bottom) {
+                Text(mode.summary)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.88))
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if startable {
+                    Image(systemName: "play.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(mode.tint)
+                        .frame(width: 34, height: 34)
+                        .background(.white, in: Circle())
+                        .opacity(selected ? 1 : 0)
+                        .accessibilityHidden(true)
+                }
+            }
         }
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

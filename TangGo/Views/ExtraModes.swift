@@ -85,21 +85,21 @@ struct ClozeQuestion: View {
                                 withAnimation { outcome = .wrong(confusedWith: nil) }
                                 session.showMark(false, visible: false)
                             } label: {
-                                Text("わからない").frame(maxWidth: .infinity).padding(.vertical, 6)
+                                Text("わからない").frame(maxWidth: .infinity)
                             }
-                            .secondaryButton()
+                            .quizSecondary()
                             Button {
                                 showHint = true
                             } label: {
-                                Image(systemName: "lightbulb.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
+                                Image(systemName: "lightbulb.fill").frame(width: 28)
                             }
-                            .secondaryButton()
+                            .quizSecondary()
                             .disabled(showHint)
                             .accessibilityLabel("ヒント")
                             Button { submit(b) } label: {
-                                Text("答える").frame(maxWidth: .infinity).padding(.vertical, 6)
+                                Text("答える").fontWeight(.semibold).frame(maxWidth: .infinity)
                             }
-                            .primaryButton()
+                            .quizPrimary()
                             .tint(tint)
                             .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                         }

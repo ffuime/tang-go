@@ -109,6 +109,14 @@ enum QuestionOrder: Int, CaseIterable, Identifiable {
         }
     }
 
+    var icon: String {
+        switch self {
+        case .shuffle: return "shuffle"
+        case .topDown: return "arrow.down"
+        case .bottomUp: return "arrow.up"
+        }
+    }
+
     func apply(_ words: [Word]) -> [Word] {
         switch self {
         case .shuffle: return words.shuffled()

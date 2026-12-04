@@ -44,11 +44,11 @@ struct InsertRequest: Equatable {
 }
 
 enum TokenInsert {
-    static func insert(_ token: String, into text: String, at range: Range<String.Index>?, spaced: Bool) -> (text: String, cursor: String.Index) {
+    static func insert(_ token: String, into text: String, at range: Range<String.Index>?, spaced: Bool, wrapped: Bool = true) -> (text: String, cursor: String.Index) {
         let r = range ?? (text.endIndex..<text.endIndex)
         let before = String(text[..<r.lowerBound])
         let after = String(text[r.upperBound...])
-        var ins = Tokens.wrap(token)
+        var ins = wrapped ? Tokens.wrap(token) : token
         if spaced {
             if let c = before.last, c != " " { ins = " " + ins }
             if let c = after.first {
@@ -324,7 +324,7 @@ struct WordEditView: View {
 
     static let posOptions = ["名", "動", "形", "副", "前", "接", "熟"]
 
-    private var tokenOptions: [String] { TokenPresets.all(customTokens) }
+    private var tokenOptions: [String] { TokenPresets.all(customTokens, subject: deck.subject) }
 
     private var duplicate: Bool {
         let e = TextUtils.normalizeEnglish(english)
@@ -352,7 +352,7 @@ struct WordEditView: View {
             Form {
                 Section {
                     HStack(spacing: 10) {
-                        TokenTextField(placeholder: isEnglish ? "英単語・熟語・文" : labels.front, text: $english, field: .english, spaced: true, request: $insertRequest)
+                        TokenTextField(placeholder: isEnglish ? "英単語・熟語・文" : labels.front, text: $english, field: .english, spaced: isEnglish, request: $insertRequest)
                             .font(.system(.title2, design: .rounded).weight(.semibold))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()

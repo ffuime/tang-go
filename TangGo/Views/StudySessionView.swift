@@ -342,9 +342,9 @@ struct NextButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(title).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+            Text(title).font(.headline).frame(maxWidth: .infinity)
         }
-        .primaryButton()
+        .quizPrimary()
         .tint(tint)
     }
 }
@@ -741,6 +741,7 @@ struct SpellingQuestion: View {
     @AppStorage(Pref.hesitation) private var hesitationOn = true
     @AppStorage(Pref.autoSpeak) private var autoSpeak = false
     @State private var text = ""
+    @State private var insert: TextInsert?
     @State private var outcome: Outcome?
     @State private var start = Date()
     @State private var hintLevel = 0
@@ -804,7 +805,8 @@ struct SpellingQuestion: View {
                 .padding(.horizontal)
                 .padding(.top, 16)
 
-                TextField(isJaToEn ? (word.isEnglish ? "英語を入力" : "\(Subject.labels(word.subject).front)を入力") : "意味を入力", text: $text)
+                CursorTextField(placeholder: isJaToEn ? (word.isEnglish ? "英語を入力" : "\(Subject.labels(word.subject).front)を入力") : "意味を入力",
+                                text: $text, insert: $insert, spaced: isJaToEn && word.isEnglish)
                     .font(.system(.title2, design: .rounded).weight(.semibold))
                     .multilineTextAlignment(.center)
                     .textInputAutocapitalization(.never)
@@ -823,6 +825,14 @@ struct SpellingQuestion: View {
                     .onSubmit { submit() }
                     .padding(.horizontal)
 
+                if outcome == nil {
+                    // タップで、カーソルの位置に do・one's などを入れる
+                    AnswerTokenBar(tokens: AnswerTokenBar.tokens(for: isJaToEn ? word.english : word.meaning, subject: word.subject)) { t in
+                        insert = TextInsert(text: t)
+                    }
+                    .padding(.horizontal)
+                }
+
                 if let outcome {
                     feedback(outcome)
                         .padding(.horizontal)
@@ -833,22 +843,24 @@ struct SpellingQuestion: View {
                             withAnimation { outcome = .wrong(confusedWith: nil) }
                             session.showMark(false, visible: false)
                         } label: {
-                            Text("わからない").frame(maxWidth: .infinity).padding(.vertical, 6)
+                            Text("わからない").frame(maxWidth: .infinity)
                         }
-                        .secondaryButton()
+                        .quizSecondary()
                         if isJaToEn {
                             Button {
                                 hintLevel = min(hintLevel + 1, 2)
                             } label: {
-                                Text("ヒント").frame(maxWidth: .infinity).padding(.vertical, 6)
+                                Image(systemName: "lightbulb.fill")
+                                    .frame(width: 28)
                             }
-                            .secondaryButton()
+                            .quizSecondary()
                             .disabled(hintLevel >= 2)
+                            .accessibilityLabel("ヒント")
                         }
                         Button { submit() } label: {
-                            Text("答える").frame(maxWidth: .infinity).padding(.vertical, 6)
+                            Text("答える").fontWeight(.semibold).frame(maxWidth: .infinity)
                         }
-                        .primaryButton()
+                        .quizPrimary()
                         .tint(session.mode.tint)
                         .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
@@ -993,6 +1005,7 @@ struct ArrangeQuestion: View {
     private struct Tile: Identifiable, Equatable {
         let id: Int
         let text: String
+        var isToken = false
     }
 
     @AppStorage(Pref.hesitation) private var hesitationOn = true
@@ -1009,7 +1022,7 @@ struct ArrangeQuestion: View {
                 VStack(spacing: 10) {
                     PromptView(word: word, direction: .jaToEn)
                     if Tokens.contains(word.english) {
-                        Text("色の付いた語は並べなくてOK")
+                        Text("並び替えでは、色の付いた語も並べます")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -1025,7 +1038,7 @@ struct ArrangeQuestion: View {
                 FlowLayout(spacing: separator.isEmpty ? 4 : 8) {
                     ForEach(placed, id: \.self) { id in
                         if let t = tiles.first(where: { $0.id == id }) {
-                            tileView(t.text, filled: true)
+                            tileView(t.text, filled: true, isToken: t.isToken)
                                 .onTapGesture { remove(id) }
                                 .transition(.scale.combined(with: .opacity))
                         }
@@ -1063,9 +1076,9 @@ struct ArrangeQuestion: View {
                                 Button {
                                     withAnimation { placed = []; self.result = nil }
                                 } label: {
-                                    Text("もう一度並べる").frame(maxWidth: .infinity).padding(.vertical, 6)
+                                    Text("もう一度並べる").frame(maxWidth: .infinity)
                                 }
-                                .secondaryButton()
+                                .quizSecondary()
                                 NextButton { session.answer(.forgot) }
                             }
                         }
@@ -1076,7 +1089,7 @@ struct ArrangeQuestion: View {
                     FlowLayout(spacing: 8) {
                         ForEach(tiles) { t in
                             let used = placed.contains(t.id)
-                            tileView(t.text, filled: false)
+                            tileView(t.text, filled: false, isToken: t.isToken)
                                 .opacity(used ? 0.15 : 1)
                                 .onTapGesture { if !used { place(t.id) } }
                         }
@@ -1087,16 +1100,16 @@ struct ArrangeQuestion: View {
                         Button {
                             withAnimation(.snappy) { placed = [] }
                         } label: {
-                            Label("リセット", systemImage: "arrow.counterclockwise.circle.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
+                            Label("リセット", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity)
                         }
-                        .secondaryButton()
+                        .quizSecondary()
                         .disabled(placed.isEmpty)
                         Button {
                             withAnimation { result = false }
                         } label: {
-                            Text("わからない").frame(maxWidth: .infinity).padding(.vertical, 6)
+                            Text("わからない").frame(maxWidth: .infinity)
                         }
-                        .secondaryButton()
+                        .quizSecondary()
                     }
                     .padding(.horizontal)
                 }
@@ -1115,9 +1128,10 @@ struct ArrangeQuestion: View {
         }
     }
 
-    private func tileView(_ text: String, filled: Bool) -> some View {
+    private func tileView(_ text: String, filled: Bool, isToken: Bool = false) -> some View {
         Text(text)
             .font(.system(.title3, design: .rounded).weight(.bold))
+            .italic(isToken && text.allSatisfy(\.isASCII))
             .frame(minWidth: 26)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -1126,23 +1140,49 @@ struct ArrangeQuestion: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(filled ? AnyShapeStyle(session.mode.tint.gradient) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)))
             )
+            .overlay {
+                if isToken {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(filled ? Color.white.opacity(0.7) : Color.appAccent.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                }
+            }
             .shadow(color: .black.opacity(filled ? 0 : 0.1), radius: 3, y: 2)
             .contentShape(Rectangle())
     }
 
+    /// 並べる答え（並び替えでは〔 〕の語も含める）
+    private var fullAnswer: String { Tokens.inline(word.english, asciiOnly: false) }
+
     private func setup() {
         guard tiles.isEmpty else { return }
         start = Date()
-        let (tokens, sep) = TextUtils.arrangeTokens(word.answerEnglish)
-        separator = sep
-        var order = Array(tokens.indices)
+        var pieces: [(text: String, isToken: Bool)] = []
+        let english = word.english.trimmingCharacters(in: .whitespacesAndNewlines)
+        if Tokens.contains(english) {
+            // 〔 〕の語は1枚のタイルにする
+            separator = word.isEnglish ? " " : ""
+            for seg in Tokens.segments(english) {
+                if seg.isToken {
+                    pieces.append((seg.text, true))
+                } else if word.isEnglish {
+                    for p in seg.text.split(separator: " ") { pieces.append((String(p), false)) }
+                } else {
+                    for c in seg.text where !c.isWhitespace { pieces.append((String(c), false)) }
+                }
+            }
+        } else {
+            let (tokens, sep) = TextUtils.arrangeTokens(english)
+            separator = sep
+            pieces = tokens.map { ($0, false) }
+        }
+        var order = Array(pieces.indices)
         if order.count > 1 {
             for _ in 0..<10 {
                 order.shuffle()
-                if order != Array(tokens.indices) { break }
+                if order != Array(pieces.indices) { break }
             }
         }
-        tiles = order.map { Tile(id: $0, text: tokens[$0]) }
+        tiles = order.map { Tile(id: $0, text: pieces[$0].text, isToken: pieces[$0].isToken) }
     }
 
     private func place(_ id: Int) {
@@ -1158,7 +1198,10 @@ struct ArrangeQuestion: View {
 
     private func check() {
         let built = placed.compactMap { id in tiles.first { $0.id == id }?.text }.joined(separator: separator)
-        let ok = TextUtils.normalizeEnglish(built) == TextUtils.normalizeEnglish(word.english)
+        let compact: (String) -> String = { TextUtils.normalizeEnglish($0).replacingOccurrences(of: " ", with: "") }
+        let ok = word.isEnglish
+            ? TextUtils.normalizeEnglish(built) == TextUtils.normalizeEnglish(fullAnswer)
+            : compact(built) == compact(fullAnswer)
         let elapsed = Date().timeIntervalSince(start)
         withAnimation(.easeOut(duration: 0.2)) { result = ok }
         session.showMark(ok)

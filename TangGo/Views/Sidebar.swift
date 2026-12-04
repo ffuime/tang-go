@@ -1,4 +1,6 @@
 import SwiftUI
+import SwiftData
+import Observation
 
 // MARK: - 左のサイドバー（アプリ一覧）
 
@@ -19,6 +21,31 @@ enum MiniApp: String, CaseIterable, Identifiable {
         case .scame: return "doc.viewfinder.fill"
         }
     }
+
+    var subtitle: String {
+        switch self {
+        case .tango: return "単語帳"
+        case .scame: return "プリントのスキャン"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .tango: return .appAccent
+        case .scame: return .orange
+        }
+    }
+}
+
+/// サイドバーからアプリ内の画面を開くための合図
+@Observable
+final class AppRouter {
+    static let shared = AppRouter()
+    /// 開きたいフォルダ
+    var openDeckID: PersistentIdentifier?
+    /// 開きたい画面
+    var openStats = 0
+    var openSettings = 0
 }
 
 private struct OpenSidebarKey: EnvironmentKey {
@@ -324,6 +351,7 @@ struct AppContainer: View {
         }
         .accessibilityAction(.escape) { settle(open: false) }
         .environment(\.openSidebar, { settle(open: true) })
+        .sensoryFeedback(.impact(weight: .light), trigger: open)
     }
 
     /// 切り替えても画面の状態が残るように両方置いておく
@@ -378,32 +406,178 @@ struct AppContainer: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
+    private var drawerProgress: CGFloat { min(max(position / max(width, 1), 0), 1) }
+
     private var drawer: some View {
-        List {
-            Section("アプリ") {
-                ForEach(MiniApp.allCases) { item in
-                    Button {
-                        current = item.rawValue
-                        settle(open: false)
-                    } label: {
-                        HStack {
-                            Label(item.title, systemImage: item.icon)
-                                .font(.headline)
-                            Spacer()
-                            if item == app {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(Color.appAccent)
+        SidebarDrawer(current: app, width: width) { item in
+            current = item.rawValue
+            settle(open: false)
+        } openDeck: { id in
+            current = MiniApp.tango.rawValue
+            settle(open: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { AppRouter.shared.openDeckID = id }
+        } openStats: {
+            current = MiniApp.tango.rawValue
+            settle(open: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { AppRouter.shared.openStats += 1 }
+        } openSettings: {
+            current = MiniApp.tango.rawValue
+            settle(open: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { AppRouter.shared.openSettings += 1 }
+        }
+        // 開くにつれて奥から少しずつ出てくる
+        .offset(x: -(1 - drawerProgress) * 44)
+        .opacity(position < 0.5 ? 0 : 0.35 + 0.65 * drawerProgress)
+    }
+}
+
+// MARK: - サイドバーの中身
+
+private struct SidebarDrawer: View {
+    let current: MiniApp
+    let width: CGFloat
+    let select: (MiniApp) -> Void
+    let openDeck: (PersistentIdentifier) -> Void
+    let openStats: () -> Void
+    let openSettings: () -> Void
+
+    @Query(sort: \Deck.createdAt) private var decks: [Deck]
+    @AppStorage(Pref.newPerDay) private var newPerDay = 10
+    @AppStorage(Pref.studyDays) private var studyDays = ""
+
+    /// ピン留め → テストが近い順 → 並び順
+    private var shownDecks: [Deck] {
+        decks.filter { !$0.archived }.sorted { a, b in
+            if a.pinned != b.pinned { return a.pinned }
+            let da = SRS.daysUntil(a.testDate).flatMap { $0 >= 0 ? $0 : nil } ?? Int.max
+            let db = SRS.daysUntil(b.testDate).flatMap { $0 >= 0 ? $0 : nil } ?? Int.max
+            if da != db { return da < db }
+            return a.sortIndex < b.sortIndex
+        }
+        .prefix(12)
+        .map { $0 }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    // アプリ
+                    VStack(spacing: 6) {
+                        ForEach(MiniApp.allCases) { item in
+                            appRow(item)
+                        }
+                    }
+
+                    // Tang-go のフォルダ
+                    if !shownDecks.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("フォルダ")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, 4)
+                            ForEach(shownDecks) { d in
+                                deckRow(d)
                             }
                         }
                     }
-                    .foregroundStyle(.primary)
-                    .listRowBackground(item == app ? Color.appAccent.opacity(0.12) : Color.clear)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 20)
+            }
+            .scrollIndicators(.hidden)
+
+            Divider().padding(.horizontal, 16)
+
+            HStack(spacing: 4) {
+                footerButton("chart.bar", "学習記録", action: openStats)
+                footerButton("gearshape", "設定", action: openSettings)
+                Spacer()
+                let streak = Streak.current(from: studyDays)
+                if streak > 0 {
+                    Label("\(streak)日", systemImage: "flame.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        .padding(.trailing, 8)
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .frame(width: width)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func appRow(_ item: MiniApp) -> some View {
+        let on = item == current
+        return Button {
+            select(item)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: item.icon)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(item.color.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title).font(.headline)
+                    Text(item.subtitle).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(on ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func deckRow(_ d: Deck) -> some View {
+        let plan = DailyPlan.make(for: d, defaultNewPerDay: newPerDay)
+        return Button {
+            openDeck(d.persistentModelID)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: d.iconName)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.color(d.colorIndex))
+                    .frame(width: 22)
+                Text(d.name)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                if d.pinned {
+                    Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.yellow)
+                }
+                Spacer(minLength: 4)
+                if let days = SRS.daysUntil(d.testDate), days >= 0, days <= 7 {
+                    Text(days == 0 ? "今日" : "\(days)日")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(days <= 3 ? .orange : .secondary)
+                } else if plan.count > 0 {
+                    Text("\(plan.count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func footerButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.title3)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel(label)
     }
 }

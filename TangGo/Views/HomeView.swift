@@ -18,6 +18,7 @@ struct HomeView: View {
     @State private var path = NavigationPath()
     @State private var search = ""
     @State private var editMode: EditMode = .inactive
+    @State private var showStats = false
 
     /// ピン留めが上、あとは並び順
     private var decks: [Deck] {
@@ -184,6 +185,22 @@ struct HomeView: View {
             }
             .studyFlow(request: $studyRequest)
             .task { Migration.run(context) }
+            .navigationDestination(isPresented: $showStats) { StatsView() }
+            // サイドバーから開く
+            .onChange(of: AppRouter.shared.openDeckID) { _, id in
+                guard let id, let deck = allDecks.first(where: { $0.persistentModelID == id }) else { return }
+                AppRouter.shared.openDeckID = nil
+                search = ""
+                path = NavigationPath()
+                path.append(deck)
+            }
+            .onChange(of: AppRouter.shared.openStats) { _, _ in
+                path = NavigationPath()
+                showStats = true
+            }
+            .onChange(of: AppRouter.shared.openSettings) { _, _ in
+                showSettings = true
+            }
         }
     }
 

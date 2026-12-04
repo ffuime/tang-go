@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - 色
 
@@ -189,15 +190,30 @@ struct BarChip: View {
 // MARK: - 文中に入れる語
 
 enum TokenPresets {
-    static let builtIn: [String] = ["do", "doing", "to do", "done", "one's", "oneself", "〜", "人", "物", "A", "B", "名詞", "形容詞", "副詞", "that節"]
+    static let english: [String] = ["do", "doing", "to do", "done", "one's", "oneself", "〜", "人", "物", "A", "B", "S", "V", "名詞", "形容詞", "副詞", "that節"]
+
+    /// 教科ごとの「文中に入れる語」
+    static func builtIn(for subject: String?) -> [String] {
+        switch subject ?? "英語" {
+        case "英語": return english
+        case "古文": return ["〜", "未然形", "連用形", "終止形", "連体形", "已然形", "命令形", "体言", "人", "こと"]
+        case "漢文": return ["〜", "A", "B", "ヲ", "ニ", "ト", "ヨリ", "ノ", "コト"]
+        case "国語": return ["〜", "（　）", "人", "こと", "もの", "様子"]
+        case "社会": return ["〜", "（　）", "年", "人物", "国", "A", "B"]
+        case "理科": return ["〜", "（　）", "A", "B", "x", "数値", "単位"]
+        case "数学": return ["〜", "（　）", "a", "b", "x", "n"]
+        default: return ["〜", "（　）", "A", "B"]
+        }
+    }
 
     /// 自分で追加した語（改行区切りで保存）
     static func custom(_ stored: String) -> [String] {
         stored.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
     }
 
-    static func all(_ stored: String) -> [String] {
-        builtIn + custom(stored).filter { !builtIn.contains($0) }
+    static func all(_ stored: String, subject: String? = "英語") -> [String] {
+        let base = builtIn(for: subject)
+        return base + custom(stored).filter { !base.contains($0) }
     }
 }
 
@@ -425,5 +441,139 @@ struct GoalRing: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("今日の目標 \(goal)問のうち \(done)問")
+    }
+}
+
+// MARK: - ネイティブのページコントロール（なぞって素早く切り替えられる）
+
+struct PageControl: UIViewRepresentable {
+    let count: Int
+    @Binding var current: Int
+    var tint: Color = .appAccent
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIPageControl {
+        let p = UIPageControl()
+        p.allowsContinuousInteraction = true
+        p.backgroundStyle = .prominent
+        p.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        return p
+    }
+
+    func updateUIView(_ p: UIPageControl, context: Context) {
+        context.coordinator.parent = self
+        p.numberOfPages = count
+        if p.currentPage != current { p.currentPage = current }
+        p.currentPageIndicatorTintColor = UIColor(tint)
+        p.pageIndicatorTintColor = UIColor.tertiaryLabel
+    }
+
+    final class Coordinator: NSObject {
+        var parent: PageControl
+        init(_ parent: PageControl) { self.parent = parent }
+
+        @objc func changed(_ p: UIPageControl) {
+            parent.current = p.currentPage
+        }
+    }
+}
+
+// MARK: - カーソル位置に文字を入れられる入力欄（答えの入力用）
+
+struct TextInsert: Equatable {
+    let id = UUID()
+    let text: String
+}
+
+struct CursorTextField: View {
+    let placeholder: String
+    @Binding var text: String
+    @Binding var insert: TextInsert?
+    var spaced = true
+
+    var body: some View {
+        if #available(iOS 18.0, *) {
+            CursorTextField18(placeholder: placeholder, text: $text, insert: $insert, spaced: spaced)
+        } else {
+            TextField(placeholder, text: $text)
+                .onChange(of: insert) { _, r in
+                    guard let r else { return }
+                    text = TokenInsert.insert(r.text, into: text, at: nil, spaced: spaced, wrapped: false).text
+                    insert = nil
+                }
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct CursorTextField18: View {
+    let placeholder: String
+    @Binding var text: String
+    @Binding var insert: TextInsert?
+    let spaced: Bool
+    @State private var selection: TextSelection?
+
+    var body: some View {
+        TextField(placeholder, text: $text, selection: $selection)
+            .onChange(of: insert) { _, r in
+                guard let r else { return }
+                var range: Range<String.Index>?
+                if let sel = selection, case .selection(let rr) = sel.indices,
+                   let lo = String.Index(rr.lowerBound, within: text),
+                   let hi = String.Index(rr.upperBound, within: text),
+                   lo <= hi {
+                    range = lo..<hi
+                }
+                let result = TokenInsert.insert(r.text, into: text, at: range, spaced: spaced, wrapped: false)
+                text = result.text
+                selection = TextSelection(insertionPoint: result.cursor)
+                insert = nil
+            }
+    }
+}
+
+/// 答えの入力欄の下に出す「do」「one's」などのチップ
+struct AnswerTokenBar: View {
+    let tokens: [String]
+    let onTap: (String) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(tokens, id: \.self) { t in
+                    Button { onTap(t) } label: {
+                        TokenChip(text: t)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 2)
+        }
+    }
+
+    /// その単語の〔 〕の語を先に、よく使う語をあとに
+    static func tokens(for answer: String, subject: String?) -> [String] {
+        let own = Tokens.segments(answer).filter(\.isToken).map(\.text)
+        let common = Subject.isEnglish(subject) ? ["do", "doing", "to do", "one's", "oneself", "A", "B"] : TokenPresets.builtIn(for: subject)
+        var seen = Set<String>()
+        return (own + common).filter { seen.insert($0).inserted }
+    }
+}
+
+// MARK: - クイズの操作ボタン（ガラスにしない）
+
+extension View {
+    func quizPrimary() -> some View {
+        self.buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .buttonBorderShape(.roundedRectangle(radius: 14))
+    }
+
+    func quizSecondary() -> some View {
+        self.buttonStyle(.bordered)
+            .controlSize(.large)
+            .buttonBorderShape(.roundedRectangle(radius: 14))
     }
 }
